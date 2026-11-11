@@ -28,6 +28,24 @@ window.__ModuleLoader__.load({
     var API = 'music/'
     var PREFS_KEY = 'dsh-music.prefs'
     var CONFIG_EVENT = 'dsh-music:config-changed'
+    /** 顶部栏歌词被点击：先把音乐页切出来，再让面板打开全屏播放页。 */
+    var OPEN_PLAYER_EVENT = 'dsh-music:open-player'
+    /** apply() 时抓住布局服务，供顶部栏歌词按钮直接切页。 */
+    var layoutService = null
+    function openMusicPlayerPage() {
+      try {
+        if (layoutService !== null && typeof layoutService.selectPanel === 'function') {
+          layoutService.selectPanel('music')
+        }
+      } catch (error) {
+        /* 面板未注册时忽略：下面的事件仍能让已打开的面板响应 */
+      }
+      try {
+        window.dispatchEvent(new Event(OPEN_PLAYER_EVENT))
+      } catch (error) {
+        /* CustomEvent 不可用时忽略 */
+      }
+    }
     var PREFS_EVENT = 'dsh-music:prefs-changed'
 
     /** Defaults for every appearance / lyric preference. */
@@ -48,6 +66,7 @@ window.__ModuleLoader__.load({
       translationScale: 80,
       composerLyrics: false,
       composerLyricPlace: 'input-left',
+      headerLyrics: true,
       // Resume behaviour follows mainstream desktop players: restore the queue
       // and position on start, but stay paused until the user asks to play.
       resumeOnStart: true,
@@ -207,8 +226,29 @@ window.__ModuleLoader__.load({
         'online.clearedUnplayable': '已移除 {n} 首无法播放的歌曲',
         'online.removeFromHistory': '从最近播放中移除',
         'online.removedFromHistory': '已从最近播放中移除',
-        'online.vipOnly': 'VIP / 付费曲目无法播放（需要会员）',
+        'online.vipOnly': '该曲目暂不可播放（需要会员购买或该曲目无版权）',
+        'online.sort': '排序',
+        'online.sort.default': '默认顺序',
+        'online.sort.addedDesc': '最近收藏在前',
+        'online.sort.addedAsc': '最早收藏在前',
+        'online.sort.title': '按歌名',
+        'online.sort.artist': '按歌手',
+        'online.sort.album': '按专辑',
+        'online.sort.duration': '按时长',
+        'online.sort.level': '按喜爱度',
+        'online.likeLevelHint': '点击切换喜爱度（1/2/3 心，本地记录）',
+        'online.levelAll': '全部',
+        'online.levelN': '{n} 心',
+        'online.likesShortcut': '打开「我喜欢」',
+        'online.daily': '每日推荐',
+        'online.history': '听歌历史',
+        'online.openPlayer': '打开播放页',
+        'settings.headerLyrics': '顶部栏歌词',
+        'online.levelEmpty': '当前筛选（{n} 心）下没有歌曲',
+        'online.levelClear': '清除筛选',
         'online.quality': '音质',
+        'settings.onlineSources': '在线来源',
+        'settings.sourcePinned': '酷狗常驻显示（主要来源）',
         'online.qualityStandard': '标准',
         'online.qualityHigh': '高音质',
         'online.qualityLossless': '无损',
@@ -539,8 +579,29 @@ window.__ModuleLoader__.load({
         'online.clearedUnplayable': 'Removed {n} unplayable track(s)',
         'online.removeFromHistory': 'Remove from recently played',
         'online.removedFromHistory': 'Removed from recently played',
-        'online.vipOnly': 'VIP / paid tracks cannot play without a membership',
+        'online.vipOnly': 'This track cannot play (needs a purchase or is unlicensed)',
+        'online.sort': 'Sort',
+        'online.sort.default': 'Default order',
+        'online.sort.addedDesc': 'Newest favourite first',
+        'online.sort.addedAsc': 'Oldest favourite first',
+        'online.sort.title': 'By title',
+        'online.sort.artist': 'By artist',
+        'online.sort.album': 'By album',
+        'online.sort.duration': 'By duration',
+        'online.sort.level': 'By favourite level',
+        'online.likeLevelHint': 'Click to cycle the favourite level (1/2/3 hearts, stored locally)',
+        'online.levelAll': 'All',
+        'online.levelN': '{n} hearts',
+        'online.likesShortcut': 'Open “Liked songs”',
+        'online.daily': 'Daily mix',
+        'online.history': 'Listen history',
+        'online.openPlayer': 'Open player',
+        'settings.headerLyrics': 'Header lyrics',
+        'online.levelEmpty': 'No songs at {n} hearts in this filter',
+        'online.levelClear': 'Clear filter',
         'online.quality': 'Quality',
+        'settings.onlineSources': 'Online sources',
+        'settings.sourcePinned': 'KuGou stays visible (primary source)',
         'online.qualityStandard': 'Standard',
         'online.qualityHigh': 'High',
         'online.qualityLossless': 'Lossless',
@@ -1300,8 +1361,9 @@ window.__ModuleLoader__.load({
         { className: 'mu-cover', style: wrapStyle },
         h('img', {
           src: src,
-          alt: '',
           loading: 'lazy',
+          decoding: 'async',
+          alt: '',
           draggable: 'false',
           onError: function () {
             // Hotlink protection on provider CDNs: retry once through the Host.
@@ -1642,6 +1704,14 @@ window.__ModuleLoader__.load({
     //   sequence → in order, stop at the end
     //   random   → shuffled, looping
     //   one      → repeat the current track
+    /** 在线来源显示名（标签、登录行、设置页共用）。 */
+    function providerLabelOf(name) {
+      if (name === 'netease') return t('online.providerNetease')
+      if (name === 'qq') return t('online.providerQq')
+      if (name === 'kugou') return t('online.providerKugou')
+      return String(name || '')
+    }
+
     var PLAY_MODES = ['sequence', 'random', 'one']
 
     function playModeOf(snap) {
@@ -2806,6 +2876,103 @@ window.__ModuleLoader__.load({
 
       // Inline: one line next to the model picker.
       return h('div', { className: 'mu-composer-lyric', title: text }, text)
+    }
+
+    /**
+     * 顶部栏歌词：当前句 + 下一句，点击打开全屏播放页。
+     * 数据来源与 ComposerLyrics 一致：在线走 loadOnlineLyrics，本地走 /music/lyrics。
+     */
+    function HeaderLyric() {
+      var [prefs, setPrefsState] = useState(function () {
+        return readPrefs()
+      })
+      var [lines, setLines] = useState([])
+      var [offsetMs, setOffsetMs] = useState(0)
+      var [track, setTrack] = useState(null)
+      var [tick, setTick] = useState(0)
+      var pathRef = useRef('')
+
+      useEffect(function () {
+        function onChange() {
+          setPrefsState(readPrefs())
+        }
+        window.addEventListener(PREFS_EVENT, onChange)
+        return function () {
+          window.removeEventListener(PREFS_EVENT, onChange)
+        }
+      }, [])
+
+      useEffect(
+        function () {
+          function sync() {
+            var snap = player.getSnapshot()
+            var next = snap.index >= 0 ? snap.queue[snap.index] : null
+            var path = next ? next.path : ''
+            if (path === pathRef.current) return
+            pathRef.current = path
+            setTrack(next)
+            setLines([])
+            setOffsetMs(0)
+            if (path === '') return
+            var online = onlinePathOf(path)
+            if (online !== null) {
+              loadOnlineLyrics(online)
+                .then(function (list) {
+                  if (pathRef.current !== path) return
+                  setLines(list)
+                })
+                .catch(function () {})
+              return
+            }
+            var order = Array.isArray(readPrefs().lyricOrder) ? readPrefs().lyricOrder.join(',') : 'embedded,lrc'
+            getJson(API + 'lyrics?path=' + encodeURIComponent(path) + '&order=' + encodeURIComponent(order))
+              .then(function (body) {
+                if (pathRef.current !== path) return
+                setLines(Array.isArray(body.lines) ? body.lines : [])
+                setOffsetMs(Number(body.offsetMs) || 0)
+              })
+              .catch(function () {})
+          }
+          sync()
+          return player.subscribe(sync)
+        },
+        [],
+      )
+
+      useEffect(
+        function () {
+          if (lines.length === 0) return undefined
+          return player.subscribeTime(function () {
+            setTick(function (value) {
+              return value + 1
+            })
+          })
+        },
+        [lines],
+      )
+
+      if (prefs.headerLyrics === false) return null
+      if (track === null) return null
+      if (lines.length === 0) return null
+      var seconds = player.getTime().currentTime - offsetMs / 1000
+      var index = activeLineAt(lines, seconds)
+      if (index < 0) index = 0
+      var current = lines[index] ? String(lines[index].text || '') : ''
+      var upcoming = lines[index + 1] ? String(lines[index + 1].text || '') : ''
+      if (current === '' && upcoming === '') return null
+      return h(
+        'button',
+        {
+          type: 'button',
+          className: 'mu-hlyric',
+          title: track.title ? track.title + ' · ' + t('online.openPlayer') : t('online.openPlayer'),
+          onClick: function () {
+            openMusicPlayerPage()
+          },
+        },
+        h('span', { className: 'mu-hlyric-now mu-ellipsis' }, current || '♪'),
+        h('span', { className: 'mu-hlyric-next mu-ellipsis' }, upcoming),
+      )
     }
 
     // ── mini player (draggable floating window) ────────────────────────────
@@ -4343,7 +4510,7 @@ window.__ModuleLoader__.load({
           if (ref.current !== null) ref.current.scrollTop = 0
           setScrollTop(0)
         },
-        [items.length],
+        [items.length, props.resetKey],
       )
       if (items.length === 0) {
         return h(
@@ -5068,15 +5235,32 @@ window.__ModuleLoader__.load({
       )
       var lastLocalView = useRef('songs')
       var [viewFilter, setViewFilter] = useState(null)
-      var [onlineProvider, setOnlineProvider] = useState('netease')
+      // 不写死 netease：面板挂载时 source 可能是更早保存的酷狗，两个状态必须对齐，
+      // 否则首屏会用错来源去请求歌单（表现为「进来是空的，先点本地再点酷狗才出来」）。
+      var [onlineProvider, setOnlineProvider] = useState('')
       var [onlineQuery, setOnlineQuery] = useState('')
       var [onlineResults, setOnlineResults] = useState([])
       var [onlineLoading, setOnlineLoading] = useState(false)
       var [onlineError, setOnlineError] = useState('')
       var [onlinePlaylists, setOnlinePlaylists] = useState([])
+      var [onlinePlaylistsFor, setOnlinePlaylistsFor] = useState('')
       var [onlinePlaylistLoading, setOnlinePlaylistLoading] = useState(false)
       var [onlinePlaylistError, setOnlinePlaylistError] = useState('')
       var [onlineCurrentPlaylist, setOnlineCurrentPlaylist] = useState(null)
+      var [onlineSort, setOnlineSort] = useState('default')
+      var [panelHot, setPanelHot] = useState(false)
+      var [likeLevels, setLikeLevels] = useState({})
+      var likesPlaylist = useMemo(
+        function () {
+          for (var i = 0; i < onlinePlaylists.length; i += 1) {
+            if (onlinePlaylists[i] && onlinePlaylists[i].isLike === true) return onlinePlaylists[i]
+          }
+          return null
+        },
+        [onlinePlaylists],
+      )
+      var [levelFilter, setLevelFilter] = useState(0)
+      var primedRef = useRef({})
       var [onlineHistory, setOnlineHistory] = useState(readOnlineHistory)
       var [onlineCached, setOnlineCached] = useState({})
       var [onlineCacheProgress, setOnlineCacheProgress] = useState(null)
@@ -5326,8 +5510,10 @@ window.__ModuleLoader__.load({
               )
                 .then(function (body) {
                   var list = Array.isArray(body.results) ? body.results : []
+                  // 不再按 qualityHint 预筛 VIP/付费曲目：登录会员的账号能直接播，
+                  // 真正的权限判定交给服务端取链（拿不到会走播放器 onError 跳过）。
                   var playable = list.filter(function (item) {
-                    return item.qualityHint !== 'VIP' && String(item.id || '') !== ''
+                    return String(item.id || '') !== ''
                   })
                   if (playable.length > 0) {
                     player.playList(
@@ -5438,6 +5624,71 @@ window.__ModuleLoader__.load({
         [prefsUi.sleepTimerMinutes],
       )
 
+      /** 切换某个在线来源是否出现在面板上（酷狗常驻，不可关掉）。 */
+      function toggleOnlineSource(name) {
+        if (name === 'kugou') return
+        var next = enabledOnline.slice()
+        var at = next.indexOf(name)
+        if (at >= 0) next.splice(at, 1)
+        else next.push(name)
+        if (next.indexOf('kugou') < 0) next.unshift('kugou')
+        setConfig(function (previous) {
+          return previous === null ? previous : Object.assign({}, previous, { onlineSources: next })
+        })
+        requestJson('POST', API + 'config', { onlineSources: next }).catch(function (error) {
+          showToast(String((error && error.message) || error))
+        })
+      }
+
+      /** 面板要展示的在线来源（顺序即标签顺序），来自 config.onlineSources。 */
+      var enabledOnline = useMemo(
+        function () {
+          var raw = config !== null && Array.isArray(config.onlineSources) ? config.onlineSources : null
+          var list = raw === null ? ['kugou'] : raw.slice()
+          var out = []
+          for (var i = 0; i < list.length; i += 1) {
+            var name = String(list[i] || '')
+            if (['netease', 'qq', 'kugou'].indexOf(name) >= 0 && out.indexOf(name) < 0) out.push(name)
+          }
+          return out
+        },
+        [config],
+      )
+
+      // 当前来源被关掉时落到第一个可用来源；首次装好这套配置就直接落在在线页。
+      useEffect(
+        function () {
+          if (config === null) return
+          var key = enabledOnline.join(',')
+          if (enabledOnline.length === 0) {
+            if (source !== 'local') {
+              setSource('local')
+              if (view === 'online') setView('songs')
+            }
+            return
+          }
+          try {
+            if (window.localStorage.getItem('mu.defaultSourceV1') !== '1') {
+              window.localStorage.setItem('mu.defaultSourceV1', '1')
+              if (window.localStorage.getItem('mu.source') === null) {
+                setSource(enabledOnline[0])
+                setOnlineProvider(enabledOnline[0])
+                setView('online')
+                return
+              }
+            }
+          } catch (error) {
+            /* storage disabled */
+          }
+          if (source === 'local') return
+          if (enabledOnline.indexOf(source) >= 0) return
+          setSource(enabledOnline[0])
+          setOnlineProvider(enabledOnline[0])
+          setView('online')
+        },
+        [config === null ? '' : enabledOnline.join(','), source === undefined ? '' : source],
+      )
+
       var load = useCallback(function (refresh) {
         setLoading(true)
         setError(null)
@@ -5489,6 +5740,23 @@ window.__ModuleLoader__.load({
         return playModeLabel(playModeOf(snap))
       }
 
+      // source 是「当前页签」，onlineProvider 是「在线接口用哪个平台」——两者必须同步，
+      // 否则挂载后 onlineProvider 会停在默认值，歌单/搜索都打到错的平台上。
+      useEffect(
+        function () {
+          if (source === 'local') return
+          if (onlineProvider === source) return
+          setOnlineProvider(source)
+          // 先用上次缓存的歌单条占位，接口回来再覆盖：面板重开不再空白一拍。
+          if (onlinePlaylists.length === 0) {
+            var cached = readPlaylistsCache(source)
+            // 只填数据、不标记「已加载」，让后台刷新照常进行。
+            if (cached !== null && cached.length > 0) setOnlinePlaylists(cached)
+          }
+        },
+        [source, onlineProvider],
+      )
+
       // Hydrate green dots for the history rows (after a page refresh the
       // cached flags start empty even though the files still exist).
       useEffect(
@@ -5501,14 +5769,18 @@ window.__ModuleLoader__.load({
       )
 
       // Keep the playlist strip populated whenever the online panel opens.
+      // 依赖里带上 loading / 已加载来源：旧实现只看 [view, onlineProvider]，
+      // 一旦首次请求还在飞就 return，之后 loading 变 false 也不会再触发，
+      // 于是面板进来永远是空的，得手动切换页签才能拉起来。
       useEffect(
         function () {
           if (view !== 'online') return
+          if (onlineProvider === '') return
           if (onlinePlaylistLoading) return
-          if (onlinePlaylists.length > 0) return
+          if (onlinePlaylistsFor === onlineProvider) return
           loadOnlinePlaylistsOnly(onlineProvider)
         },
-        [view, onlineProvider],
+        [view, onlineProvider, onlinePlaylistLoading, onlinePlaylistsFor],
       )
 
       // Track cache progress while an online track is being downloaded.
@@ -6000,6 +6272,36 @@ window.__ModuleLoader__.load({
       }
 
       /** Fetch playlists without switching the sub-tab (for the inline strip). */
+      /** 歌单条的本地缓存键：面板重开时先画出来，不用等接口。 */
+      function playlistsCacheKey(provider) {
+        return 'mu.playlists.' + provider
+      }
+
+      function readPlaylistsCache(provider) {
+        try {
+          var raw = window.localStorage.getItem(playlistsCacheKey(provider))
+          if (raw === null) return null
+          var parsed = JSON.parse(raw)
+          if (parsed === null || typeof parsed !== 'object') return null
+          if (!Array.isArray(parsed.playlists)) return null
+          if (Date.now() - Number(parsed.at || 0) > 24 * 3600 * 1000) return null
+          return parsed.playlists
+        } catch (error) {
+          return null
+        }
+      }
+
+      function writePlaylistsCache(provider, playlists) {
+        try {
+          window.localStorage.setItem(
+            playlistsCacheKey(provider),
+            JSON.stringify({ at: Date.now(), playlists: playlists }),
+          )
+        } catch (error) {
+          /* storage full / disabled */
+        }
+      }
+
       function loadOnlinePlaylistsOnly(providerOverride) {
         var provider =
           typeof providerOverride === 'string' && providerOverride !== ''
@@ -6009,20 +6311,61 @@ window.__ModuleLoader__.load({
         var seq = onlineSeq.current + 1
         onlineSeq.current = seq
         setOnlinePlaylistLoading(true)
+        setOnlinePlaylistsFor(provider)
         getJson(API + 'online/my-playlists?provider=' + encodeURIComponent(provider))
           .then(function (body) {
             if (onlineSeq.current !== seq) return
-            setOnlinePlaylists(Array.isArray(body.playlists) ? body.playlists : [])
+            var list = Array.isArray(body.playlists) ? body.playlists : []
+            setOnlinePlaylists(list)
             setOnlinePlaylistLoading(false)
+            if (list.length > 0) writePlaylistsCache(provider, list)
           })
           .catch(function () {
             if (onlineSeq.current !== seq) return
+            // 失败也记下「试过这个来源」，避免 effect 立刻无限重试；切换来源会再触发。
+            setOnlinePlaylistLoading(false)
+          })
+      }
+
+      /** 发现内容（每日推荐 / 听歌历史）：复用歌单内容区，排序/爱心/播放全部照常可用。 */
+      function openDiscover(kind) {
+        if (onlineProvider === '') return
+        setOnlineResults([])
+        setOnlinePlaylistError('')
+        var seq = onlineSeq.current + 1
+        onlineSeq.current = seq
+        setOnlinePlaylistLoading(true)
+        setLevelFilter(0)
+        setOnlineSort(kind === 'history' ? 'addedDesc' : 'default')
+        getJson(
+          API +
+            'online/discover?provider=' +
+            encodeURIComponent(onlineProvider) +
+            '&kind=' +
+            encodeURIComponent(kind),
+        )
+          .then(function (body) {
+            if (onlineSeq.current !== seq) return
+            var songs = Array.isArray(body.songs) ? body.songs : []
+            setOnlineCurrentPlaylist({
+              id: '@' + kind,
+              name: body.name || kind,
+              cover: body.cover || '',
+              songs: songs,
+            })
+            setOnlinePlaylistLoading(false)
+            refreshCachedFlags(onlineProvider, songs)
+          })
+          .catch(function (error) {
+            if (onlineSeq.current !== seq) return
+            setOnlinePlaylistError(onlineErrorMessage(error))
             setOnlinePlaylistLoading(false)
           })
       }
 
       function openOnlinePlaylist(playlist) {
         setOnlineResults([])
+        setOnlineSort('default')
         var seq = onlineSeq.current + 1
         onlineSeq.current = seq
         setOnlinePlaylistLoading(true)
@@ -6037,6 +6380,8 @@ window.__ModuleLoader__.load({
           .then(function (body) {
             if (onlineSeq.current !== seq) return
             var songs = Array.isArray(body.songs) ? body.songs : []
+            // 云端歌单（含「我喜欢」）返回的是收藏时间升序，默认切成最新在前。
+            if (onlineHasAddedAt(songs)) setOnlineSort('addedDesc')
             setOnlineCurrentPlaylist({
               id: playlist.id,
               name: body.name || playlist.name,
@@ -6062,14 +6407,15 @@ window.__ModuleLoader__.load({
       }
 
       /**
-       * Play one online row together with its sibling list. VIP/paid rows are
-       * filtered out of the queue: only tracks that can actually stream are
-       * added, and tapping a VIP row just explains why it cannot play.
+       * Play one online row together with its sibling list. Every row with an id
+       * goes into the queue — including VIP / paid tracks: a signed-in member can
+       * stream them, and when the account really lacks the right the host answers
+       * NO_STREAM and the player's onError path toasts and skips.
        */
       function playOnlineResult(result, siblings) {
         var list = Array.isArray(siblings) && siblings.length > 0 ? siblings : [result]
         var playable = list.filter(function (item) {
-          return item.qualityHint !== 'VIP' && String(item.id || '') !== ''
+          return String(item.id || '') !== ''
         })
         if (playable.length === 0) {
           showToast(t('online.vipOnly'))
@@ -6092,6 +6438,65 @@ window.__ModuleLoader__.load({
           }),
           at,
         )
+      }
+
+      /** 在线列表排序：云端返回的原始顺序 = 收藏时间升序（老歌在前），必须能换向。 */
+      var ONLINE_SORT_OPTIONS = [
+        'default',
+        'level',
+        'addedDesc',
+        'addedAsc',
+        'title',
+        'artist',
+        'album',
+        'duration',
+      ]
+
+      function onlineSortLabel(mode) {
+        var key = 'online.sort.' + mode
+        var text = t(key)
+        return text === key ? mode : text
+      }
+
+      function onlineHasAddedAt(list) {
+        for (var i = 0; i < list.length; i += 1) {
+          if (Number(list[i] && list[i].addedAt) > 0) return true
+        }
+        return false
+      }
+
+      function sortOnlineList(list, mode) {
+        if (!Array.isArray(list) || mode === '' || mode === 'default') return list
+        var byText = function (a, b, field) {
+          return String(a[field] || '').localeCompare(String(b[field] || ''), 'zh-Hans-CN', {
+            numeric: true,
+            sensitivity: 'base',
+          })
+        }
+        var arr = list.slice()
+        arr.sort(function (a, b) {
+          if (mode === 'addedDesc' || mode === 'addedAsc') {
+            var ta = Number(a.addedAt) || 0
+            var tb = Number(b.addedAt) || 0
+            if (ta !== tb) return mode === 'addedDesc' ? tb - ta : ta - tb
+            // 同一秒收藏（云端 collecttime 只到秒）用 fileId 兜底，fileId 单调递增。
+            var fa = Number(a.fileId) || 0
+            var fb = Number(b.fileId) || 0
+            return mode === 'addedDesc' ? fb - fa : fa - fb
+          }
+          if (mode === 'level') {
+            var la = Number(a.likeLevel) || 0
+            var lb = Number(b.likeLevel) || 0
+            if (la !== lb) return lb - la
+            return byText(a, b, 'title')
+          }
+          if (mode === 'duration') return (Number(a.durationSec) || 0) - (Number(b.durationSec) || 0)
+          if (mode === 'title') return byText(a, b, 'title')
+          if (mode === 'artist') return byText(a, b, 'artist')
+          if (mode === 'album') return byText(a, b, 'album')
+          return 0
+        })
+        return arr
       }
 
       function renderOnlineSong(result, siblings, onRemove) {
@@ -6157,6 +6562,28 @@ window.__ModuleLoader__.load({
           h(
             'div',
             { className: 'mu-row-actions' },
+            h(
+              'button',
+              {
+                type: 'button',
+                className: 'mu-hearts' + (Number(result.likeLevel) > 0 ? ' is-set' : ''),
+                title: t('online.likeLevelHint'),
+                onClick: function (event) {
+                  event.stopPropagation()
+                  cycleLikeLevel(result)
+                },
+              },
+              [1, 2, 3].map(function (n) {
+                return h(
+                  'span',
+                  {
+                    key: n,
+                    className: 'mu-heart' + (n <= Number(result.likeLevel || 0) ? ' is-on' : ''),
+                  },
+                  '♥',
+                )
+              }),
+            ),
             isVip
               ? h('span', { className: 'mu-online-badge is-vip' }, t('online.vip'))
               : result.qualityHint !== ''
@@ -6232,11 +6659,22 @@ window.__ModuleLoader__.load({
           : current === null
             ? t('online.recent')
             : current.name
-        var list = showingSearch
+        var rawList = showingSearch
           ? onlineResults
           : current === null
             ? onlineHistoryForProvider(onlineProvider)
             : current.songs
+        var hasAdded = onlineHasAddedAt(rawList)
+        // 喜爱度是本地数据：先补到每行再过滤/排序，行对象是副本，不污染 original 列表。
+        var scoped = rawList.map(function (item) {
+          return Object.assign({}, item, { likeLevel: levelOf(item) })
+        })
+        if (levelFilter > 0) {
+          scoped = scoped.filter(function (item) {
+            return item.likeLevel === levelFilter
+          })
+        }
+        var list = sortOnlineList(scoped, onlineSort)
         var listLoading = !showingSearch && current !== null && onlinePlaylistLoading
         return h(
           'div',
@@ -6254,6 +6692,13 @@ window.__ModuleLoader__.load({
               },
               onKeyDown: function (event) {
                 if (event.key === 'Enter') searchOnline()
+                if (event.key === 'Escape') {
+                  setOnlineQuery('')
+                  setOnlineResults([])
+                  if (event.currentTarget && typeof event.currentTarget.blur === 'function') {
+                    event.currentTarget.blur()
+                  }
+                }
               },
             }),
             h(
@@ -6273,6 +6718,25 @@ window.__ModuleLoader__.load({
             'div',
             { className: 'mu-online-head' },
             h('span', { className: 'mu-online-head-title mu-ellipsis' }, heading),
+            list.length > 1
+              ? h(
+                  'select',
+                  {
+                    className: 'mu-select mu-online-sort',
+                    title: t('online.sort'),
+                    value: onlineSort,
+                    onChange: function (event) {
+                      setOnlineSort(event.target.value)
+                    },
+                  },
+                  ONLINE_SORT_OPTIONS.filter(function (mode) {
+                    if (mode === 'addedDesc' || mode === 'addedAsc') return hasAdded
+                    return true
+                  }).map(function (mode) {
+                    return h('option', { key: mode, value: mode }, onlineSortLabel(mode))
+                  }),
+                )
+              : null,
             showingSearch
               ? h(
                   'button',
@@ -6299,8 +6763,111 @@ window.__ModuleLoader__.load({
                       ? h('span', { className: 'mu-spinner mu-spinner-sm' })
                       : icon('trash', 14),
                   )
-                : null,
+                : h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'mu-btn mu-btn-ghost mu-btn-sm',
+                      onClick: function () {
+                        setOnlineCurrentPlaylist(null)
+                        setOnlineSort('default')
+                        setLevelFilter(0)
+                      },
+                    },
+                    '← ' + t('online.recent'),
+                  ),
           ),
+          h(
+                'div',
+                { className: 'mu-chips' },
+                h(
+                  'button',
+                  { type: 'button', className: 'mu-chip', title: loopLabel(), onClick: cycleLoop },
+                  icon(playModeIcon(playModeOf(snap)), 15),
+                  h('span', null, loopLabel()),
+                ),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'mu-chip',
+                    disabled: list.length === 0,
+                    onClick: function () {
+                      if (list.length === 0) return
+                      player.setOrder('list')
+                      player.playList(
+                        list.map(function (item) {
+                          return onlineTrackOf(item)
+                        }),
+                        0,
+                      )
+                    },
+                  },
+                  icon('play', 13),
+                  h('span', null, t('page.playAll')),
+                ),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'mu-chip',
+                    title: t('page.shuffle'),
+                    disabled: list.length === 0,
+                    onClick: function () {
+                      if (list.length === 0) return
+                      player.setOrder('random')
+                      player.playList(
+                        list.map(function (item) {
+                          return onlineTrackOf(item)
+                        }),
+                        0,
+                      )
+                    },
+                  },
+                  icon('shuffle', 13),
+                ),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'mu-chip' + (current !== null && String(current.id) === '@daily' ? ' is-on' : ''),
+                    onClick: function () {
+                      openDiscover('daily')
+                    },
+                  },
+                  t('online.daily'),
+                ),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'mu-chip' + (current !== null && String(current.id) === '@history' ? ' is-on' : ''),
+                    onClick: function () {
+                      openDiscover('history')
+                    },
+                  },
+                  t('online.history'),
+                ),
+                h(
+                  'span',
+                  { className: 'mu-level-filter' },
+                  [0, 1, 2, 3].map(function (n) {
+                    return h(
+                      'button',
+                      {
+                        key: n,
+                        type: 'button',
+                        className: 'mu-chip mu-chip-sm' + (levelFilter === n ? ' is-on' : ''),
+                        title: n === 0 ? t('online.levelAll') : t('online.levelN', { n: n }),
+                        onClick: function () {
+                          setLevelFilter(n)
+                        },
+                      },
+                      n === 0 ? t('online.levelAll') : new Array(n + 1).join('♥'),
+                    )
+                  }),
+                ),
+              ),
           listLoading
             ? h(
                 'div',
@@ -6315,13 +6882,39 @@ window.__ModuleLoader__.load({
                   h(
                     'div',
                     { className: 'mu-state-sub' },
-                    showingSearch ? t('online.emptyResults') : t('online.hint'),
+                    levelFilter > 0
+                      ? t('online.levelEmpty', { n: levelFilter })
+                      : showingSearch
+                        ? t('online.emptyResults')
+                        : t('online.hint'),
                   ),
+                  levelFilter > 0
+                    ? h(
+                        'button',
+                        {
+                          type: 'button',
+                          className: 'mu-btn mu-btn-sm',
+                          onClick: function () {
+                            setLevelFilter(0)
+                          },
+                        },
+                        t('online.levelClear'),
+                      )
+                    : null,
                 )
-              : h(
-                  'div',
-                  { className: 'mu-list' },
-                  list.map(function (item) {
+              : h(VirtualList, {
+                  className: 'mu-list',
+                  items: list,
+                  rowHeight: 72,
+                  itemKey: function (item) {
+                    return String(item.provider || '') + ':' + String(item.id || '')
+                  },
+                  resetKey:
+                    (showingSearch ? 'search' : current === null ? 'recent' : String(current.id)) +
+                    '|' +
+                    onlineSort,
+                  // 「我喜欢」动辄上千首：只有可视区内的行才建 DOM、才请求封面。
+                  renderRow: function (item) {
                     return renderOnlineSong(
                       item,
                       list,
@@ -6331,8 +6924,8 @@ window.__ModuleLoader__.load({
                             setOnlineContext({ item: result, x: x, y: y })
                           },
                     )
-                  }),
-                ),
+                  },
+                }),
         )
       }
 
@@ -7335,9 +7928,147 @@ window.__ModuleLoader__.load({
       var tagFormat = tagTrack ? (tagTrack.codec || tagTrack.ext || '').toUpperCase() : ''
       var tagCoverUrl = tagEditPath !== null ? API + 'cover?path=' + encodeURIComponent(tagEditPath) : ''
 
+      // 顶部栏歌词被点击：把面板里的全屏播放页打开。
+      useEffect(function () {
+        function onOpenPlayer() {
+          if (player.getSnapshot().queue.length === 0) return
+          setNpOpen(true)
+          setNpVisible(true)
+        }
+        window.addEventListener(OPEN_PLAYER_EVENT, onOpenPlayer)
+        return function () {
+          window.removeEventListener(OPEN_PLAYER_EVENT, onOpenPlayer)
+        }
+      }, [])
+
+      // ── 喜爱度：跟随当前在线来源加载（本地存，App 的分级接口暂不可得） ──
+      useEffect(
+        function () {
+          var provider = onlineProvider
+          if (source === 'local' || provider === '') return
+          var seq = onlineSeq.current
+          getJson(API + 'online/like-levels?provider=' + encodeURIComponent(provider))
+            .then(function (body) {
+              if (onlineSeq.current !== seq) return
+              setLikeLevels(body && typeof body.levels === 'object' && body.levels !== null ? body.levels : {})
+            })
+            .catch(function () {})
+        },
+        [source, onlineProvider],
+      )
+
+      function levelOf(item) {
+        var level = Number(likeLevels[String((item && item.id) || '')] || 0)
+        return level > 0 ? level : 0
+      }
+
+      function cycleLikeLevel(item) {
+        var id = String((item && item.id) || '')
+        var provider = String((item && item.provider) || '')
+        if (id === '' || provider === '') return
+        var next = levelOf(item) + 1
+        if (next > 3) next = 0
+        setLikeLevels(function (previous) {
+          var copy = Object.assign({}, previous)
+          if (next === 0) delete copy[id]
+          else copy[id] = next
+          return copy
+        })
+        requestJson('POST', API + 'online/like-levels', { provider: provider, id: id, level: next }).catch(function (error) {
+          showToast(String((error && error.message) || error))
+        })
+      }
+
+      // ── 下一首预取：让宿主先把队列里的下一首缓存下来，切歌即响 ──
+      useEffect(
+        function () {
+          // 只在真的在播时预取：暂停/空队列别白耗流量。
+          if (snap.playing !== true) return
+          var next = snap.queue[snap.index + 1]
+          if (!next || typeof next.onlineProvider !== 'string' || next.onlineProvider === '') return
+          var match = /^online:([^:]+):(.+)$/.exec(String(next.path || ''))
+          if (match === null) return
+          var cacheKey = match[1] + ':' + match[2]
+          if (primedRef.current[cacheKey] === true) return
+          primedRef.current[cacheKey] = true
+          requestJson('POST', API + 'online/prime', { provider: match[1], id: match[2] }).catch(function () {})
+        },
+        [snap.index, snap.queue.length],
+      )
+
+      // ── 快捷键：仅当鼠标在面板内（或焦点在面板内）时生效，不抢聊天输入 ──
+      useEffect(
+        function () {
+          if (!panelHot) return undefined
+          function onPanelKey(event) {
+            if (event.defaultPrevented) return
+            var target = event.target
+            var tag = target && target.tagName ? String(target.tagName).toLowerCase() : ''
+            if (tag === 'input' || tag === 'textarea' || tag === 'select') return
+            if (target && target.isContentEditable === true) return
+            if (event.ctrlKey || event.metaKey || event.altKey) return
+            var now = player.getSnapshot()
+            var step = event.shiftKey ? 30 : 5
+            if (event.key === ' ' || event.code === 'Space') {
+              event.preventDefault()
+              if (now.playing) player.pause()
+              else player.play()
+              return
+            }
+            if (event.key === 'ArrowRight') {
+              event.preventDefault()
+              player.seek(Math.min(Number(now.duration) || 0, (Number(now.currentTime) || 0) + step))
+              return
+            }
+            if (event.key === 'ArrowLeft') {
+              event.preventDefault()
+              player.seek(Math.max(0, (Number(now.currentTime) || 0) - step))
+              return
+            }
+            if (event.key === 'n' || event.key === 'N') {
+              player.next()
+              return
+            }
+            if (event.key === 'p' || event.key === 'P') {
+              player.prev()
+              return
+            }
+            if (event.key === 'f' || event.key === 'F') {
+              if (current !== null) toggleFavorite(current)
+              return
+            }
+            if (event.key === '/') {
+              event.preventDefault()
+              if (view === 'online') {
+                var onlineInput =
+                  typeof document.querySelector === 'function'
+                    ? document.querySelector('.mu-online-search')
+                    : null
+                if (onlineInput !== null && typeof onlineInput.focus === 'function') onlineInput.focus()
+              } else {
+                setSearchOpen(true)
+              }
+            }
+          }
+          window.addEventListener('keydown', onPanelKey)
+          return function () {
+            window.removeEventListener('keydown', onPanelKey)
+          }
+        },
+        [panelHot, current === null ? '' : current.path],
+      )
+
       return h(
         'div',
-        { className: 'mu-root' },
+        {
+          className: 'mu-root',
+          onMouseEnter: function () {
+            setPanelHot(true)
+          },
+          onMouseLeave: function () {
+            setPanelHot(false)
+          },
+        },
         current !== null
           ? h(
               'button',
@@ -7442,6 +8173,20 @@ window.__ModuleLoader__.load({
                   icon('trash', 18),
                 )
               : null,
+            view === 'online' && likesPlaylist !== null
+              ? h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'mu-icon-btn' + (onlineCurrentPlaylist !== null && String(onlineCurrentPlaylist.id) === String(likesPlaylist.id) ? ' is-on' : ''),
+                    title: t('online.likesShortcut'),
+                    onClick: function () {
+                      openOnlinePlaylist(likesPlaylist)
+                    },
+                  },
+                  icon('heart', 18),
+                )
+              : null,
             h(
               'button',
               {
@@ -7449,6 +8194,14 @@ window.__ModuleLoader__.load({
                 className: 'mu-icon-btn',
                 title: t('page.refresh'),
                 onClick: function () {
+                  // 在线页刷新在线数据（歌单条 / 当前搜索结果），本地页才重扫曲库——
+                  // 原来无论在哪一页都只重扫本地，在线页点了没反应。
+                  if (view === 'online') {
+                    setOnlinePlaylistsFor('')
+                    loadOnlinePlaylistsOnly(onlineProvider)
+                    if (onlineResults.length > 0) searchOnline()
+                    return
+                  }
                   load(true)
                 },
               },
@@ -7566,12 +8319,12 @@ window.__ModuleLoader__.load({
         h(
           'div',
           { className: 'mu-tabs' },
-          [
-            ['local', t('page.tabLocal')],
-            ['netease', t('online.providerNetease')],
-            ['qq', t('online.providerQq')],
-            ['kugou', t('online.providerKugou')],
-          ].map(function (entry) {
+          enabledOnline
+            .map(function (name) {
+              return [name, providerLabelOf(name)]
+            })
+            .concat([['local', t('page.tabLocal')]])
+            .map(function (entry) {
             return h(
               'button',
               {
@@ -7595,8 +8348,10 @@ window.__ModuleLoader__.load({
                   setOnlineResults([])
                   setOnlineError('')
                   setOnlinePlaylists([])
+                  setOnlinePlaylistsFor('')
                   setOnlineCurrentPlaylist(null)
                   setOnlinePlaylistError('')
+                  setLevelFilter(0)
                   setView('online')
                   // The playlist strip loads itself; never open a sub-page.
                   loadOnlinePlaylistsOnly(entry[0])
@@ -7888,6 +8643,9 @@ window.__ModuleLoader__.load({
                     settingRange(t('settings.lyricWeight'), prefsUi.lyricWeight, 300, 800, 100, '', function (value) {
                       updatePref('lyricWeight', value)
                     }),
+                    settingToggle(t('settings.headerLyrics'), prefsUi.headerLyrics !== false, function (value) {
+                      updatePref('headerLyrics', value)
+                    }),
                     settingToggle(t('settings.lyricBlur'), prefsUi.lyricBlur, function (value) {
                       updatePref('lyricBlur', value)
                     }),
@@ -7948,6 +8706,31 @@ window.__ModuleLoader__.load({
                         h(
                           'div',
                           { className: 'mu-prefs-row' },
+                          h('span', { className: 'mu-prefs-label' }, t('settings.onlineSources')),
+                          h(
+                            'div',
+                            { className: 'mu-chips', style: { padding: '0', margin: '0' } },
+                            ['kugou', 'netease', 'qq'].map(function (name) {
+                              var on = enabledOnline.indexOf(name) >= 0
+                              return h(
+                                'button',
+                                {
+                                  key: name,
+                                  type: 'button',
+                                  className: 'mu-chip' + (on ? ' is-on' : ''),
+                                  title: name === 'kugou' ? t('settings.sourcePinned') : undefined,
+                                  onClick: function () {
+                                    toggleOnlineSource(name)
+                                  },
+                                },
+                                providerLabelOf(name),
+                              )
+                            }),
+                          ),
+                        ),
+                        h(
+                          'div',
+                          { className: 'mu-prefs-row' },
                           h('span', { className: 'mu-prefs-label' }, t('online.cache')),
                           h(
                             'span',
@@ -7992,11 +8775,12 @@ window.__ModuleLoader__.load({
                             t('online.clearCache'),
                           ),
                         ),
-                        [
-                          ['netease', t('online.providerNetease')],
-                          ['qq', t('online.providerQq')],
-                          ['kugou', t('online.providerKugou')],
-                        ].map(function (entry) {
+                        enabledOnline
+                          .map(function (name) {
+                            return [name, providerLabelOf(name)]
+                          })
+                          .concat(enabledOnline.length === 0 ? [['kugou', t('online.providerKugou')]] : [])
+                          .map(function (entry) {
                           var provider = entry[0]
                           var state = onlineProviders[provider] || { loggedIn: false, nickname: '' }
                           return h(
@@ -10280,6 +11064,17 @@ window.__ModuleLoader__.load({
       '.mu-online-search-row{display:flex;align-items:center;gap:8px}',
       '.mu-online-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:2px 2px 4px}',
       '.mu-online-head-title{font-size:12px;font-weight:600;color:var(--dsw-alias-label-secondary,#a1a1aa)}',
+      '.mu-select.mu-online-sort{margin-left:auto;height:24px;padding:0 6px;font-size:12px;flex:0 0 auto}',
+      '.mu-hearts{display:inline-flex;align-items:center;gap:1px;padding:2px 4px;background:none;border:0;cursor:pointer;opacity:.45;transition:opacity .15s}',
+      '.mu-hearts:hover,.mu-hearts.is-set{opacity:1}',
+      '.mu-heart{font-size:11px;line-height:1;color:var(--dsw-alias-label-tertiary,#71717a)}',
+      '.mu-heart.is-on{color:#f472b6}',
+      '.mu-level-filter{display:inline-flex;align-items:center;gap:4px;margin-left:auto}',
+      '.mu-hlyric{display:flex;flex-direction:column;align-items:flex-end;gap:1px;min-width:0;max-width:min(260px,32vw);padding:2px 8px;border:0;border-radius:var(--dsw-radius-md,8px);background:0 0;cursor:pointer;text-align:right}',
+      '.mu-hlyric:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(255,255,255,.06))}',
+      '.mu-hlyric-now{display:block;max-width:100%;font-size:11px;line-height:15px;font-weight:500;color:var(--dsw-alias-label-primary,#f4f4f5)}',
+      '.mu-hlyric-next{display:block;max-width:100%;font-size:10px;line-height:13px;color:var(--dsw-alias-label-tertiary,#71717a)}',
+      '.mu-online-sort+.mu-btn,.mu-online-sort+.mu-icon-btn{margin-left:0}',
       '.mu-pl-strip{display:flex;flex-direction:column;gap:6px;margin:2px 0 4px}',
       '.mu-pl-strip-head{display:flex;align-items:center;justify-content:space-between}',
       '.mu-pl-strip-title{font-size:12px;font-weight:600;color:var(--dsw-alias-label-secondary,#a1a1aa)}',
@@ -11053,6 +11848,27 @@ window.__ModuleLoader__.load({
             }
           })
         }
+
+        // 顶部栏歌词的点击要能切到音乐页：布局服务在 apply 时抓一次。
+        try {
+          layoutService =
+            ctx.layout !== undefined && ctx.layout !== null
+              ? ctx.layout
+              : typeof ctx.get === 'function'
+                ? ctx.get('layout')
+                : null
+        } catch (error) {
+          layoutService = null
+        }
+
+        // 顶部栏（会话标题右侧、右侧栏按钮之前）：当前句 + 下一句歌词。
+        mount(
+          'conversation.session.header.utilities',
+          { name: 'conversation.session.header.utilities', id: 'music-header-lyric', order: 5 },
+          function () {
+            return h(SilentBoundary, null, h(HeaderLyric))
+          },
+        )
 
         // Resident audio host: stays mounted across main-panel switches.
         mount('shell.overlay', { name: 'shell.overlay', id: 'music-player', order: 15 }, AudioHost)

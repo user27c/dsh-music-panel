@@ -10,6 +10,7 @@
 
 import { createFavorites } from './lib/favorites.js'
 import { createLibrary } from './lib/library.js'
+import { createLikeLevels } from './lib/like-levels.js'
 import { createPlayback } from './lib/playback.js'
 import { createPlaylists } from './lib/playlists.js'
 import { createOnlineCache } from './lib/online-cache.js'
@@ -37,9 +38,10 @@ export function apply(ctx, rawConfig) {
   const favorites = createFavorites({ dir: settings.dir })
   const library = createLibrary({ getSettings: settings.read, stats })
   const playlists = createPlaylists({ dir: settings.dir })
+  const likeLevels = createLikeLevels({ dir: settings.dir })
   const providerStore = createProviderStore({ dir: settings.dir })
   const onlineCache = createOnlineCache({ dir: settings.dir })
-  const handle = createRoutes({ settings, library, playlists, stats, playback, favorites, providerStore, onlineCache })
+  const handle = createRoutes({ settings, library, playlists, stats, playback, favorites, providerStore, onlineCache, likeLevels })
 
   ctx.effect(() => {
     const dispose = ctx.webServer.register({
