@@ -184,6 +184,7 @@ window.__ModuleLoader__.load({
         'stats.loadFailed': '统计加载失败',
         'stats.retry': '重试',
         'stats.unavailable': '文件已不可用',
+        'stats.sourceOnline': '在线',
         'page.tabSongs': '本地歌曲',
         'page.tabLocal': '本地音乐',
         'page.tabFavorites': '我喜欢',
@@ -542,6 +543,7 @@ window.__ModuleLoader__.load({
         'stats.loadFailed': 'Failed to load statistics',
         'stats.retry': 'Retry',
         'stats.unavailable': 'File unavailable',
+        'stats.sourceOnline': 'Online',
         'page.tabSongs': 'Local songs',
         'page.tabLocal': 'Local',
         'page.tabFavorites': 'Liked',
@@ -1894,7 +1896,16 @@ window.__ModuleLoader__.load({
           var ref = onlineRefOf(item && item.path)
           if (ref !== null) {
             // 在线曲目没有文件路径，stats 记不了；走 play-counts 那份计数。
-            postJson(API + 'play-counts', { provider: ref.provider, id: ref.id })
+            postJson(API + 'play-counts', {
+              provider: ref.provider,
+              id: ref.id,
+              meta: {
+                title: item.title || '',
+                artist: item.artist || '',
+                album: item.album || '',
+                coverUrl: item.coverUrl || '',
+              },
+            })
               .then(function (result) {
                 if (result && typeof result.plays === 'number') emitPlayCount(ref, result.plays)
               })
@@ -1916,8 +1927,18 @@ window.__ModuleLoader__.load({
         }
         var seconds = session.pending
         session.pending = 0
+        // 在线曲目没有文件路径，走 play-counts 的秒数累加（只报 seconds 不加次数）。
+        var ref = onlineRefOf(session.path)
         try {
-          postJson(API + 'playback', { path: session.path, seconds: seconds }).catch(function () {})
+          if (ref === null) {
+            postJson(API + 'playback', { path: session.path, seconds: seconds }).catch(function () {})
+          } else {
+            postJson(API + 'play-counts', {
+              provider: ref.provider,
+              id: ref.id,
+              seconds: seconds,
+            }).catch(function () {})
+          }
         } catch (error) {
           // Best effort.
         }
@@ -1925,6 +1946,8 @@ window.__ModuleLoader__.load({
 
       function flushSessionPosition() {
         if (session.path === '' || readPrefs().rememberPerTrack !== true) return
+        // 进度只在本地有文件时有意义；在线曲目每切一次都会 404，别白打。
+        if (onlineRefOf(session.path) !== null) return
         var item = currentItem()
         if (item === null || item.path !== session.path) return
         var seconds = state.currentTime
@@ -2793,6 +2816,30 @@ window.__ModuleLoader__.load({
     }
 
     var player = createPlayer()
+
+    /** 在线结果 → 播放器 track（统计页等非面板组件也用得到）。 */
+    function onlineTrackOf(result) {
+      var provider = result.provider
+      return {
+        path: 'online:' + provider + ':' + result.id,
+        title: result.title,
+        artist: result.artist,
+        album: result.album,
+        durationSec: result.durationSec,
+        hasCover: false,
+        coverUrl: result.coverUrl || '',
+        onlineUrl:
+          API +
+          'online/stream?provider=' +
+          encodeURIComponent(provider) +
+          '&id=' +
+          encodeURIComponent(result.id),
+        onlineProvider: provider,
+        sampleRate: 0,
+        size: 0,
+        mtime: 0,
+      }
+    }
 
     /**
      * Resident audio host. It lives in `shell.overlay`, so the media element
@@ -4871,6 +4918,36 @@ window.__ModuleLoader__.load({
                   plays: plays,
                   lastPlayedAt: Number(stat.lastPlayedAt) || 0,
                   missing: track === null,
+                  online: false,
+                })
+              })
+              // 在线曲目单独一份计数（play-counts.json），和本地一起排。
+              var online = body.online !== null && typeof body.online === 'object' ? body.online : {}
+              Object.keys(online).forEach(function (key) {
+                var stat = online[key]
+                var seconds = Number(stat.playSeconds) || 0
+                var plays = Number(stat.plays) || 0
+                if (seconds <= 0 && plays <= 0) return
+                var track = onlineTrackOf({
+                  provider: stat.provider,
+                  id: stat.id,
+                  title: stat.title || key,
+                  artist: stat.artist || '',
+                  album: stat.album || '',
+                  durationSec: 0,
+                  coverUrl: stat.coverUrl || '',
+                })
+                list.push({
+                  path: track.path,
+                  track: track,
+                  title: stat.title || key,
+                  artist: stat.artist || '',
+                  seconds: seconds,
+                  plays: plays,
+                  lastPlayedAt: Number(stat.lastPlayedAt) || 0,
+                  missing: false,
+                  online: true,
+                  provider: stat.provider,
                 })
               })
               setRows(list)
@@ -5097,6 +5174,9 @@ window.__ModuleLoader__.load({
                           'div',
                           { className: 'mu-row-sub' },
                           row.artist || (row.missing ? t('stats.unavailable') : ''),
+                          row.online
+                            ? h('span', { className: 'mu-src-badge' }, t('stats.sourceOnline'))
+                            : null,
                         ),
                       ),
                       h(
@@ -6120,29 +6200,6 @@ window.__ModuleLoader__.load({
           })
       }
 
-      function onlineTrackOf(result) {
-        var provider = result.provider
-        return {
-          path: 'online:' + provider + ':' + result.id,
-          title: result.title,
-          artist: result.artist,
-          album: result.album,
-          durationSec: result.durationSec,
-          hasCover: false,
-          coverUrl: result.coverUrl || '',
-          onlineUrl:
-            API +
-            'online/stream?provider=' +
-            encodeURIComponent(provider) +
-            '&id=' +
-            encodeURIComponent(result.id),
-          onlineProvider: provider,
-          sampleRate: 0,
-          size: 0,
-          mtime: 0,
-        }
-      }
-
       function searchOnline() {
         var query = onlineQuery.trim()
         if (query === '') return
@@ -7093,6 +7150,11 @@ window.__ModuleLoader__.load({
 
       function activate(track) {
         player.ensureAnalyser()
+        // 在线曲目不在本地集合里，单曲入队直接播。
+        if (track !== null && track !== undefined && String(track.path || '').indexOf('online:') === 0) {
+          player.playList([track], 0)
+          return
+        }
         var at = sortedCollection.findIndex(function (item) {
           return item.path === track.path
         })
@@ -11255,6 +11317,7 @@ window.__ModuleLoader__.load({
       '.mu-stats-card-value{margin-top:2px;font-size:20px;font-weight:650;line-height:1.15;color:var(--dsw-alias-label-primary,#f4f4f5);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}',
       '.mu-stats-list{display:flex;flex-direction:column;gap:1px;padding:4px;border-radius:12px;border:.5px solid var(--dsw-alias-border-l1,rgba(255,255,255,.06));background:var(--dsw-alias-bg-layer-1,#17171a)}',
       '.mu-stats-last{justify-content:flex-end;font-size:11px;color:var(--dsw-alias-label-tertiary,#8a8a93)}',
+      '.mu-src-badge{flex:none;padding:0 5px;border-radius:4px;font-size:10px;line-height:15px;color:var(--dsw-alias-label-secondary,#a1a1aa);border:1px solid var(--dsw-alias-border-secondary,rgba(255,255,255,.16))}',
       '.mu-view{flex:1;min-height:0;display:flex;flex-direction:column;position:relative}',
       '.mu-folders{display:flex;flex-direction:column;gap:2px;padding:2px 24px 16px}',
       '.mu-folder-row{display:flex;align-items:center;gap:10px;height:52px;padding:0 10px;border:0;border-radius:10px;background:transparent;color:var(--dsw-alias-label-primary,#f4f4f5);cursor:pointer;text-align:left;width:100%}',

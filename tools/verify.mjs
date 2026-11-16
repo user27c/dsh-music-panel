@@ -133,7 +133,7 @@ for (const [kind, expectName, minCount] of [['daily', '每日推荐', 10], ['his
   }
 }
 
-console.log('8) 运行时：播放次数（在线曲目）')
+console.log('8) 运行时：播放次数 + 收听时长 + 统计页合并')
 try {
   const post = (body) =>
     fetch(BASE + '/music/play-counts', {
@@ -141,14 +141,21 @@ try {
       headers: { 'content-type': 'application/json', origin: BASE },
       body: JSON.stringify(body),
     }).then((res) => res.json())
-  const first = await post({ provider: 'kugou', id: 'verify-probe' })
-  const second = await post({ provider: 'kugou', id: 'verify-probe' })
+  const first = await post({ provider: 'kugou', id: 'verify-probe', delta: 1, meta: { title: '探针', artist: '测试' } })
+  const second = await post({ provider: 'kugou', id: 'verify-probe', delta: 1 })
   if (first.plays === 1 && second.plays === 2) ok('计数累加', '1 → 2')
   else bad('计数累加异常', `${first.plays} → ${second.plays}`)
+  const timeOnly = await post({ provider: 'kugou', id: 'verify-probe', seconds: 12.5 })
+  if (timeOnly.plays === 2 && Math.abs(timeOnly.seconds - 12.5) < 0.01) ok('只报秒数不加次数', `plays=2 seconds=${timeOnly.seconds}`)
+  else bad('秒数累加异常', JSON.stringify(timeOnly))
   const listed = await getJson('/music/play-counts?provider=kugou')
   const entry = listed.counts?.kugou?.['verify-probe']
-  if (entry && entry.plays === 2 && entry.lastAt > 0) ok('计数读取', `plays=2 lastAt=${entry.lastAt}`)
+  if (entry && entry.plays === 2 && entry.seconds === 12.5 && entry.lastAt > 0) ok('计数读取', `plays=2 seconds=12.5`)
   else bad('计数读取异常', JSON.stringify(entry))
+  const stats = await getJson('/music/stats?range=all')
+  const online = stats.online?.['kugou:verify-probe']
+  if (online && online.plays === 2 && online.title === '探针') ok('统计页合并在线曲目', `${online.title} / ${online.playSeconds}s`)
+  else bad('统计页未合并在线曲目', JSON.stringify(online))
   const absolute = await post({ provider: 'kugou', id: 'verify-probe', plays: 5 })
   if (absolute.plays === 5) ok('绝对值写入', '5')
   else bad('绝对值写入异常', String(absolute.plays))

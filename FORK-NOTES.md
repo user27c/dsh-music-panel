@@ -142,6 +142,17 @@ UI 上它们和歌单共用同一套内容区：排序、喜爱度爱心、播�
 
 验证：`tools/smoke.mjs` 43 PASS（含降序 晴天|七里香|稻香、升序 稻香|七里香|晴天、行内徽标），`tools/verify.mjs` 26 PASS（含 1→2 累加、lastAt、绝对值写入、清理探针、全量读取）。
 
+### 追加：并进「收听统计」页
+
+统计页原来只有本地曲目（`/music/stats` 只返回 `stats.summarize()`）。在线曲目要进来，光有次数不够——「累计播放时长」需要秒数，而 `play-counts.json` 当时只存 `plays`。所以这一版把条目补成和 `stats.js` 同构：
+
+- 条目加 `seconds`（真正在播的秒数）与 `days`（按天 `{plays,seconds}` 分桶），「近一周 / 近一月」过滤才准；加 `meta{title,artist,album,coverUrl}`，因为缓存里查不到元信息时统计页要显示歌名。
+- 上报分两条路：阈值达标时 `POST /music/play-counts {delta:1, meta}`；播放中 `flushListening` 每 10 秒 `POST {seconds}`，只报秒数**不加次数**（路由按「带没带 seconds」决定默认 delta）。
+- `GET /music/stats` 多返一个 `online` 字段（`playCounts.summarize(range)`），前端把两边合成一张表：在线行带「在线」徽标，双击直接播（`activate()` 对 `online:` 前缀走单曲入队）。
+- 顺手：`flushSessionPosition()` 对在线 path 直接返回——原来每次暂停都往 `/music/position` 打一个必然 404 的请求。
+
+验证：smoke 47 PASS（新增「统计页渲染行 / 含在线徽标 / 在线曲目名来自元信息」），verify 28 PASS（新增「只报秒数不加次数」「统计页合并在线曲目」）。
+
 ## 还没做（按性价比排）
 
 1. **首播仍然等整包下载**：`load()` 为了让桌面端 seek 稳定刻意用 blob（`client.js` 注释有原委）。要立刻出声需要改成流式直连 + 后台补 blob，涉及播放器核心，得配合真实听感验证，不建议盲改。

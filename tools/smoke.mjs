@@ -110,6 +110,28 @@ const fetchStub = (url) => {
   fetchCalls.push(target)
   if (target.includes('music/config')) return reply({ ok: true, config: CONFIG })
   if (target.includes('music/library')) return reply({ ok: true, config: CONFIG, tracks: [], warnings: [] })
+  if (target.includes('music/stats')) {
+    return reply({
+      ok: true,
+      range: 'week',
+      tracks: {
+        '/music/sample.mp3': { plays: 3, playSeconds: 600, lastPlayedAt: 1794000000000 },
+      },
+      online: {
+        'kugou:hash-a': {
+          provider: 'kugou',
+          id: 'hash-a',
+          plays: 7,
+          playSeconds: 1200,
+          lastPlayedAt: 1794900000000,
+          title: '晴天',
+          artist: '周杰伦',
+          album: '叶惠美',
+          coverUrl: '',
+        },
+      },
+    })
+  }
   if (target.includes('online/my-playlists')) return reply({ ok: true, provider: 'kugou', playlists: PLAYLISTS })
   if (target.includes('online/playlist-songs')) return reply({ ok: true, provider: 'kugou', name: '我喜欢', cover: '', trackCount: SONGS.length, songs: SONGS })
   if (target.includes('online/like-levels')) return reply({ ok: true, provider: 'kugou', levels: {} })
@@ -609,6 +631,32 @@ if (headerSeat !== undefined) {
   }
 } else {
   check('注册了顶部栏槽位', false)
+}
+
+// ── 统计页：本地曲目 + 在线曲目一起排 ────────────────────────────────────
+const statsLocalTab = findNode((props) => hasClass(props, 'mu-tab-source') && textOf(props).includes('本地'))
+if (statsLocalTab && typeof statsLocalTab.props.onClick === 'function') {
+  statsLocalTab.props.onClick({})
+  await settle(rootAll, '统计前切本地')
+  const statsTab = findNode((props) => hasClass(props, 'mu-tab') && textOf(props).trim() === '统计')
+  if (statsTab && typeof statsTab.props.onClick === 'function') {
+    statsTab.props.onClick({})
+    await settle(rootAll, '打开统计')
+    await settle(rootAll, '打开统计二次')
+    const rows = hostNodes.filter((n) => hasClass(n.props || {}, 'mu-row'))
+    const badges = hostNodes.filter((n) => hasClass(n.props || {}, 'mu-src-badge'))
+    check('统计页渲染行', rows.length >= 2, `${rows.length} 行`)
+    check('统计页含在线曲目标记', badges.length === 1, `${badges.length} 个在线徽标`)
+    check(
+      '在线曲目名来自 play-counts 元信息',
+      hostNodes.some((n) => textOf(n.props || {}).includes('晴天')),
+    )
+    check('统计页无渲染异常', runtimeErrors.length === 0, runtimeErrors.slice(0, 2).join(' | '))
+  } else {
+    check('找到统计标签', false)
+  }
+} else {
+  check('找到本地标签', false)
 }
 
 // ── 设置面板：在线页要显示登录态与来源芯片 ────────────────────────────────
