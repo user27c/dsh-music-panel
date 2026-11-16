@@ -1933,10 +1933,22 @@ window.__ModuleLoader__.load({
           if (ref === null) {
             postJson(API + 'playback', { path: session.path, seconds: seconds }).catch(function () {})
           } else {
+            // 顺带存曲目元信息：不足阈值的播放也会进统计页，标题不能是 `kugou:hash`。
+            var item = currentItem()
+            var meta =
+              item !== null && item.path === session.path
+                ? {
+                    title: item.title || '',
+                    artist: item.artist || '',
+                    album: item.album || '',
+                    coverUrl: item.coverUrl || '',
+                  }
+                : undefined
             postJson(API + 'play-counts', {
               provider: ref.provider,
               id: ref.id,
               seconds: seconds,
+              meta: meta,
             }).catch(function () {})
           }
         } catch (error) {
