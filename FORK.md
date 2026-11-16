@@ -18,6 +18,7 @@
 | 来源精简 | 配置 `onlineSources`（默认 `["kugou"]`）：标签栏只留酷狗 + 本地，设置页可随时开关网易云/QQ |
 | 喜爱度分级 | 酷狗 App 的 1/2/3 心没有可用接口（已实测：返回字段无 level、13 个候选端点全 404），因此做**本地分级**：行内 ♥ 点击循环、按心筛选、按心排序，存 `<DSH_HOME>/music/like-levels.json` |
 | 顶部栏歌词 | 挂在 `conversation.session.header.utilities`（顶部栏右侧），两行（当前 + 下一句），点击切到音乐页并打开全屏播放页；样式全走 DSH 设计变量 |
+| 播放次数 | 在线曲目按 Last.fm 规则计次（过半曲或 4 分钟，先到为准），存 `<DSH_HOME>/music/play-counts.json`；行内显示 `▶ N 次`，列表可「播放最多在前 / 播放最少在前」排序。本地曲目沿用上游 `stats`（`track.plays`），本地列表的「按播放次数」本来就有 |
 | 顺带修复 | 来源与请求平台不同步导致「进来空的、点一下页签才出来」；筛选为空时控制条消失导致退不回「全部」；在线页「刷新」按钮只重扫本地库 |
 
 更细的根因与实测证据（含接口探测过程）见 [FORK-NOTES.md](FORK-NOTES.md)。
@@ -36,8 +37,8 @@ npm install /path/to/dsh-music-panel
 ## 自测
 
 ```bash
-node tools/smoke.mjs     # 前端：模块注册 / 面板整树渲染 / 快捷键 / 在线视图 / 顶部栏歌词（不需要浏览器）
-node tools/verify.mjs    # 接口：我喜欢全量、VIP 直链、每日推荐、听歌历史、来源配置、喜爱度读写（需本机 DSH 在跑）
+node tools/smoke.mjs     # 前端：模块注册 / 面板整树渲染 / 快捷键 / 在线视图 / 播放次数排序 / 顶部栏歌词（不需要浏览器）
+node tools/verify.mjs    # 接口：我喜欢全量、VIP 直链、每日推荐、听歌历史、来源配置、喜爱度读写、播放次数（需本机 DSH 在跑）
 ```
 
 两个脚本都只读数据、不播放音频。

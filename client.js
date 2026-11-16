@@ -236,6 +236,11 @@ window.__ModuleLoader__.load({
         'online.sort.album': '按专辑',
         'online.sort.duration': '按时长',
         'online.sort.level': '按喜爱度',
+        'online.sort.playsDesc': '播放最多在前',
+        'online.sort.playsAsc': '播放最少在前',
+        'online.playsHint': '本地记录的播放次数（半曲或 4 分钟记一次）',
+        'online.plays': '{n} 次',
+        'online.playsNone': '未播放',
         'online.likeLevelHint': '点击切换喜爱度（1/2/3 心，本地记录）',
         'online.levelAll': '全部',
         'online.levelN': '{n} 心',
@@ -589,6 +594,11 @@ window.__ModuleLoader__.load({
         'online.sort.album': 'By album',
         'online.sort.duration': 'By duration',
         'online.sort.level': 'By favourite level',
+        'online.sort.playsDesc': 'Most played first',
+        'online.sort.playsAsc': 'Least played first',
+        'online.playsHint': 'Play count stored locally (counts once past half the track or 4 minutes)',
+        'online.plays': '{n} plays',
+        'online.playsNone': 'Never played',
         'online.likeLevelHint': 'Click to cycle the favourite level (1/2/3 hearts, stored locally)',
         'online.levelAll': 'All',
         'online.levelN': '{n} hearts',
@@ -1815,6 +1825,8 @@ window.__ModuleLoader__.load({
       var listeners = []
       var timeListeners = []
       var errorListeners = []
+      /** 在线曲目计次成功后广播给面板（引擎是模块级单例，面板可能换过几次）。 */
+      var playCountListeners = []
       var errorStreak = 0
       var state = {
         queue: [],
@@ -1858,8 +1870,37 @@ window.__ModuleLoader__.load({
         return item && item.durationSec > 0 ? item.durationSec : 0
       }
 
+      /** `online:<provider>:<id>` 解析成计次用的键；本地文件返回 null。 */
+      function onlineRefOf(path) {
+        if (typeof path !== 'string' || path.indexOf('online:') !== 0) return null
+        var rest = path.slice(7)
+        var at = rest.indexOf(':')
+        if (at <= 0 || at >= rest.length - 1) return null
+        return { provider: rest.slice(0, at), id: rest.slice(at + 1) }
+      }
+
+      function emitPlayCount(ref, plays) {
+        playCountListeners.forEach(function (fn) {
+          try {
+            fn({ provider: ref.provider, id: ref.id, plays: plays })
+          } catch (error) {
+            /* a listener must never break playback */
+          }
+        })
+      }
+
       function recordStatsPlay(item) {
         try {
+          var ref = onlineRefOf(item && item.path)
+          if (ref !== null) {
+            // 在线曲目没有文件路径，stats 记不了；走 play-counts 那份计数。
+            postJson(API + 'play-counts', { provider: ref.provider, id: ref.id })
+              .then(function (result) {
+                if (result && typeof result.plays === 'number') emitPlayCount(ref, result.plays)
+              })
+              .catch(function () {})
+            return
+          }
           postJson(API + 'play', { path: item.path }).catch(function () {})
         } catch (error) {
           // Statistics never block playback.
@@ -2376,6 +2417,15 @@ window.__ModuleLoader__.load({
           errorListeners.push(fn)
           return function () {
             errorListeners = errorListeners.filter(function (item) {
+              return item !== fn
+            })
+          }
+        },
+        /** 在线曲目计次成功（服务端权威次数）：`{ provider, id, plays }`。 */
+        subscribePlayCount: function (fn) {
+          playCountListeners.push(fn)
+          return function () {
+            playCountListeners = playCountListeners.filter(function (item) {
               return item !== fn
             })
           }
@@ -5250,6 +5300,8 @@ window.__ModuleLoader__.load({
       var [onlineSort, setOnlineSort] = useState('default')
       var [panelHot, setPanelHot] = useState(false)
       var [likeLevels, setLikeLevels] = useState({})
+      // 在线曲目的播放次数：`{ kugou: { <hash>: { plays, lastAt } } }`
+      var [playCounts, setPlayCounts] = useState({})
       var likesPlaylist = useMemo(
         function () {
           for (var i = 0; i < onlinePlaylists.length; i += 1) {
@@ -6444,6 +6496,8 @@ window.__ModuleLoader__.load({
       var ONLINE_SORT_OPTIONS = [
         'default',
         'level',
+        'playsDesc',
+        'playsAsc',
         'addedDesc',
         'addedAsc',
         'title',
@@ -6488,6 +6542,13 @@ window.__ModuleLoader__.load({
             var la = Number(a.likeLevel) || 0
             var lb = Number(b.likeLevel) || 0
             if (la !== lb) return lb - la
+            return byText(a, b, 'title')
+          }
+          if (mode === 'playsDesc' || mode === 'playsAsc') {
+            var pa = Number(a.plays) || 0
+            var pb = Number(b.plays) || 0
+            if (pa !== pb) return mode === 'playsDesc' ? pb - pa : pa - pb
+            // 次数相同的按歌名，避免每次排序顺序抖动。
             return byText(a, b, 'title')
           }
           if (mode === 'duration') return (Number(a.durationSec) || 0) - (Number(b.durationSec) || 0)
@@ -6555,7 +6616,18 @@ window.__ModuleLoader__.load({
                   )
                 : null,
             ),
-            h('div', { className: 'mu-row-sub' }, result.artist || ''),
+            h(
+              'div',
+              { className: 'mu-row-sub' },
+              result.artist || '',
+              Number(result.plays) > 0
+                ? h(
+                    'span',
+                    { className: 'mu-plays', title: t('online.playsHint') },
+                    '▶ ' + t('online.plays', { n: Number(result.plays) }),
+                  )
+                : null,
+            ),
           ),
           h('div', { className: 'mu-row-album mu-ellipsis' }, result.album || ''),
           h('div', { className: 'mu-row-dur' }, fmtTime(result.durationSec)),
@@ -6667,7 +6739,7 @@ window.__ModuleLoader__.load({
         var hasAdded = onlineHasAddedAt(rawList)
         // 喜爱度是本地数据：先补到每行再过滤/排序，行对象是副本，不污染 original 列表。
         var scoped = rawList.map(function (item) {
-          return Object.assign({}, item, { likeLevel: levelOf(item) })
+          return Object.assign({}, item, { likeLevel: levelOf(item), plays: playsOf(item) })
         })
         if (levelFilter > 0) {
           scoped = scoped.filter(function (item) {
@@ -7957,9 +8029,47 @@ window.__ModuleLoader__.load({
         [source, onlineProvider],
       )
 
+      // 在线播放次数：一次拉全量（本地曲目的次数走 library 的 track.plays）。
+      useEffect(
+        function () {
+          getJson(API + 'play-counts')
+            .then(function (body) {
+              if (body && typeof body.counts === 'object' && body.counts !== null) setPlayCounts(body.counts)
+            })
+            .catch(function () {})
+        },
+        [source],
+      )
+
+      // 达标计次后服务端回权威次数，先就地更新，省得刷新列表。
+      useEffect(
+        function () {
+          if (typeof player.subscribePlayCount !== 'function') return undefined
+          return player.subscribePlayCount(function (event) {
+            setPlayCounts(function (previous) {
+              var table = Object.assign({}, previous[event.provider] || {})
+              table[event.id] = { plays: event.plays, lastAt: Date.now() }
+              var next = Object.assign({}, previous)
+              next[event.provider] = table
+              return next
+            })
+          })
+        },
+        [],
+      )
+
       function levelOf(item) {
         var level = Number(likeLevels[String((item && item.id) || '')] || 0)
         return level > 0 ? level : 0
+      }
+
+      function playsOf(item) {
+        var provider = String((item && item.provider) || '')
+        var id = String((item && item.id) || '')
+        if (provider === '' || id === '') return 0
+        var table = playCounts[provider]
+        var entry = table === null || table === undefined ? null : table[id]
+        return Number(entry && entry.plays) || 0
       }
 
       function cycleLikeLevel(item) {
@@ -11269,6 +11379,7 @@ window.__ModuleLoader__.load({
       '.mu-eq.is-playing i:nth-child(3){animation-delay:.3s}',
       '@keyframes mu-eq-bounce{0%,100%{height:4px}50%{height:12px}}',
       '.mu-row-sub{display:flex;align-items:center;gap:6px;margin-top:1px;font-size:12px;color:var(--dsw-alias-label-secondary,#a1a1aa);min-width:0}',
+      '.mu-plays{flex:none;font-size:11px;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-tertiary,#71717a);white-space:nowrap}',
       '.mu-cd{flex:none;padding:0 4px;border-radius:var(--dsw-radius-xs,4px);border:.5px solid var(--dsw-alias-border-l2,rgba(255,255,255,.2));color:var(--dsw-alias-label-tertiary,#8a8a93);font-size:9px;font-weight:600;line-height:13px;letter-spacing:.4px}',
       '.mu-ellipsis{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
       '.mu-row-album{font-size:12px;color:var(--dsw-alias-label-secondary,#a1a1aa)}',

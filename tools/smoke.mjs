@@ -113,6 +113,12 @@ const fetchStub = (url) => {
   if (target.includes('online/my-playlists')) return reply({ ok: true, provider: 'kugou', playlists: PLAYLISTS })
   if (target.includes('online/playlist-songs')) return reply({ ok: true, provider: 'kugou', name: '我喜欢', cover: '', trackCount: SONGS.length, songs: SONGS })
   if (target.includes('online/like-levels')) return reply({ ok: true, provider: 'kugou', levels: {} })
+  if (target.includes('play-counts')) {
+    return reply({
+      ok: true,
+      counts: { kugou: { 'hash-a': { plays: 7, lastAt: 1 }, 'hash-b': { plays: 2, lastAt: 2 } } },
+    })
+  }
   if (target.includes('online/lyric')) {
     return reply({ ok: true, lrc: '[00:00.00]第一句歌词\n[00:05.00]第二句歌词\n[00:10.00]第三句歌词', translation: '' })
   }
@@ -466,6 +472,24 @@ if (plCard) {
     await settle(rootAll, '按喜爱度排序')
     check('切换排序无异常', runtimeErrors.length === errorsBefore, runtimeErrors.slice(0, 2).join(' | '))
   }
+  // 播放次数：接口数据补到行上，正反排序都要真的改变顺序。
+  const rowTitles = () =>
+    hostNodes
+      .filter((n) => hasClass(n.props || {}, 'mu-row-title'))
+      .map((n) => textOf(n.props || {}).trim())
+  const pickSort = (value) => {
+    const node = findNode((props) => hasClass(props, 'mu-online-sort'))
+    if (node && typeof node.props.onChange === 'function') node.props.onChange({ target: { value } })
+  }
+  pickSort('playsDesc')
+  await settle(rootAll, '按播放次数降序')
+  const descTitles = rowTitles()
+  check('播放次数降序排序生效', descTitles[0] === '晴天' && descTitles[1] === '七里香', descTitles.join('|'))
+  pickSort('playsAsc')
+  await settle(rootAll, '按播放次数升序')
+  const ascTitles = rowTitles()
+  check('播放次数升序排序生效', ascTitles[0] === '稻香' && ascTitles[2] === '晴天', ascTitles.join('|'))
+  check('行内显示播放次数徽标', hostNodes.some((n) => hasClass(n.props || {}, 'mu-plays')))
 } else {
   check('找到「我喜欢」歌单卡片', false)
 }

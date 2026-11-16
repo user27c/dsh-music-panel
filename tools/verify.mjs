@@ -133,7 +133,37 @@ for (const [kind, expectName, minCount] of [['daily', '每日推荐', 10], ['his
   }
 }
 
-console.log('8) 注入器：纯 JS 插件的 client 预检')
+console.log('8) 运行时：播放次数（在线曲目）')
+try {
+  const post = (body) =>
+    fetch(BASE + '/music/play-counts', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: BASE },
+      body: JSON.stringify(body),
+    }).then((res) => res.json())
+  const first = await post({ provider: 'kugou', id: 'verify-probe' })
+  const second = await post({ provider: 'kugou', id: 'verify-probe' })
+  if (first.plays === 1 && second.plays === 2) ok('计数累加', '1 → 2')
+  else bad('计数累加异常', `${first.plays} → ${second.plays}`)
+  const listed = await getJson('/music/play-counts?provider=kugou')
+  const entry = listed.counts?.kugou?.['verify-probe']
+  if (entry && entry.plays === 2 && entry.lastAt > 0) ok('计数读取', `plays=2 lastAt=${entry.lastAt}`)
+  else bad('计数读取异常', JSON.stringify(entry))
+  const absolute = await post({ provider: 'kugou', id: 'verify-probe', plays: 5 })
+  if (absolute.plays === 5) ok('绝对值写入', '5')
+  else bad('绝对值写入异常', String(absolute.plays))
+  const cleaned = await post({ provider: 'kugou', id: 'verify-probe', plays: 0 })
+  const afterClean = await getJson('/music/play-counts?provider=kugou')
+  if (cleaned.plays === 0 && afterClean.counts?.kugou?.['verify-probe'] === undefined) ok('清理探针')
+  else bad('清理探针失败', JSON.stringify(cleaned))
+  const all = await getJson('/music/play-counts')
+  if (all.ok === true && typeof all.counts === 'object') ok('全量读取可用', `${Object.keys(all.counts || {}).length} 个平台`)
+  else bad('全量读取异常', JSON.stringify(all))
+} catch (error) {
+  bad('播放次数接口失败', error.message)
+}
+
+console.log('9) 注入器：纯 JS 插件的 client 预检')
 if (existsSync(INJ)) {
   const inj = await read(INJ)
   if (inj.includes('declaredClient')) ok('预检按 package.json 声明解析 client 入口')

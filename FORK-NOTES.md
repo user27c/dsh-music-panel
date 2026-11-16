@@ -121,6 +121,27 @@ UI 上它们和歌单共用同一套内容区：排序、喜爱度爱心、播�
 - 点击：`openMusicPlayerPage()` → `ctx.layout.selectPanel('music')` 切到音乐页 + 派发 `dsh-music:open-player`，面板内监听后打开全屏播放页。
 - 开关：设置 → 歌词 → 「顶部栏歌词」（`prefs.headerLyrics`，默认开）。
 
+## 第八轮：播放次数与按次数排序（2026-11-16）
+
+需求：记录播放次数，并能按次数正反排序。
+
+现状核查（先查了再动手）：
+
+- 本地曲目**已有**计次：`lib/stats.js` 按 `<DSH_HOME>/music/stats.json` 记 `plays`，`lib/library.js` 扫描时合进 `track.plays`；本地列表的排序菜单里本来就有「播放次数」，点同一项切 ↑/↓。这块不用改。
+- 在线曲目**完全没有**：`recordStatsPlay()` 不管本地在线一律 `POST /music/play`，而该路由用 `resolveTrack()` 校验真实文件，`online:kugou:<hash>` 必然 404，于是静默丢弃。
+
+实现：
+
+- `lib/play-counts.js`：`<DSH_HOME>/music/play-counts.json`，形如 `{"kugou":{"<hash>":{"plays":12,"lastAt":...}}}`；每平台上限 20000 条，超了按 `lastAt` 淘汰最旧。
+- 路由：`GET /music/play-counts[?provider=]`（不带 provider 返回全部平台，前端一次拉完）、`POST /music/play-counts {provider,id,delta?|plays?}`（默认 +1，`plays` 走绝对值写入，供纠错/导入）。
+- 前端：`recordStatsPlay()` 按 path 前缀分流——`online:` 开头走新接口，否则照旧走 stats；计次时机不变，仍是引擎里的 Last.fm 阈值（过半曲或 4 分钟，`session.counted` 保证一次播放只记一次）。
+- 回填：引擎是模块级单例（面板卸载后还在放），所以加了 `player.subscribePlayCount(fn)`，服务端返回权威次数后广播，面板就地更新。
+- 排序：`ONLINE_SORT_OPTIONS` 加 `playsDesc` / `playsAsc`，并列时按歌名兜底，避免每次排序抖动。
+- 行内显示：`mu-row-sub` 里 `▶ N 次`，为 0 不显示；hover 提示计次规则。
+- 另外发现 `node_modules` 里 `index.js`、`lib/config.js`、`lib/provider-store.js`、`lib/routes.js` 四个文件被上游 0.11.1 覆盖过（git 仓库里是改造后的版本），已同步回去，否则发现/喜爱度/预取三个接口会 404。
+
+验证：`tools/smoke.mjs` 43 PASS（含降序 晴天|七里香|稻香、升序 稻香|七里香|晴天、行内徽标），`tools/verify.mjs` 26 PASS（含 1→2 累加、lastAt、绝对值写入、清理探针、全量读取）。
+
 ## 还没做（按性价比排）
 
 1. **首播仍然等整包下载**：`load()` 为了让桌面端 seek 稳定刻意用 blob（`client.js` 注释有原委）。要立刻出声需要改成流式直连 + 后台补 blob，涉及播放器核心，得配合真实听感验证，不建议盲改。
