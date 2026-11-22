@@ -450,11 +450,26 @@ class LibraryStore extends ExternalStore<LibraryState> {
   async refreshProviders(): Promise<void> {
     try {
       const res = await musicApi.getProviders()
-      this.setState({ providers: res.providers, cache: res.cache })
+      const nextCache =
+        res.cache && typeof res.cache.files === 'number' ? res.cache : this.state.cache
+      this.setState({
+        providers: res.providers || this.state.providers,
+        cache: nextCache,
+      })
+      // Fallback cache fetch if server omitted cache
+      if (!res.cache) {
+        void musicApi
+          .getCacheStats()
+          .then((c) => {
+            const stats = c.cache ?? (c as unknown as CacheStats)
+            if (stats && typeof stats.files === 'number') this.setState({ cache: stats })
+          })
+          .catch(() => {})
+      }
       // Load cloud playlists for logged-in enabled providers
       const enabled = this.state.config.onlineSources
       for (const p of enabled) {
-        if (res.providers[p]?.loggedIn) {
+        if (res.providers?.[p]?.loggedIn) {
           void this.refreshCloudPlaylists(p)
         }
       }
@@ -492,7 +507,8 @@ class LibraryStore extends ExternalStore<LibraryState> {
   async refreshLikes(): Promise<void> {
     try {
       const res = await musicApi.getLikes()
-      this.setState({ likeLevels: res.levels || {}, likedTracks: res.tracks || [] })
+      const map = res.levels ?? (res as unknown as { map?: Record<TrackKey, LikeLevel> }).map ?? {}
+      this.setState({ likeLevels: map, likedTracks: res.tracks || [] })
     } catch {
       // ignore
     }

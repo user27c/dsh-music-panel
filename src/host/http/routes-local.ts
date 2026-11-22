@@ -84,7 +84,7 @@ export function createLocalRoutes(deps: LocalRouteDeps) {
     }
 
     if (pathname === '/browse' && method === 'GET') {
-      const requested = (params.get('path') || '').trim()
+      const requested = (params.get('path') || params.get('dir') || deps.settings.home || '').trim()
       if (!requested) {
         const dirs: Array<{ name: string; path: string }> = []
         if (process.platform === 'win32') {
@@ -100,7 +100,7 @@ export function createLocalRoutes(deps: LocalRouteDeps) {
         } else {
           dirs.push({ name: '/', path: '/' })
         }
-        sendJson(res, 200, { ok: true, path: '', parent: null, dirs })
+        sendJson(res, 200, { ok: true, path: '', dir: '', parent: null, home: deps.settings.home, dirs, entries: dirs })
         return true
       }
       if (!isAbsolute(requested)) {
@@ -120,7 +120,7 @@ export function createLocalRoutes(deps: LocalRouteDeps) {
         .sort((a, b) => a.name.localeCompare(b.name))
       const up = dirname(requested)
       const parent = up === requested ? '' : up
-      sendJson(res, 200, { ok: true, path: requested, parent, dirs })
+      sendJson(res, 200, { ok: true, path: requested, dir: requested, parent, home: deps.settings.home, dirs, entries: dirs })
       return true
     }
 
@@ -326,7 +326,7 @@ export function createLocalRoutes(deps: LocalRouteDeps) {
       }
       try {
         const result = (await readTags(file)) as { format: string; tags: Record<string, string> }
-        sendJson(res, 200, { ok: true, format: result.format, tags: result.tags })
+        sendJson(res, 200, { ok: true, format: result.format, tags: result.tags, canWrite: true })
       } catch (err) {
         const code = err && typeof err === 'object' && 'code' in err ? String(err.code) : 'TAGS_READ_FAILED'
         fail(res, code === 'UNSUPPORTED_FORMAT' ? 400 : 500, code, err instanceof Error ? err.message : String(err))
@@ -343,15 +343,16 @@ export function createLocalRoutes(deps: LocalRouteDeps) {
         return true
       }
       const config = await deps.settings.read()
-      const file = await resolveTrack(body.path, config.roots)
+      const file = await resolveTrack(body.path ?? params.get('path'), config.roots)
       if (!file) {
         fail(res, 404, 'NOT_FOUND', '文件不在已配置的音乐目录内')
         return true
       }
       try {
+        const tagsPayload = body.tags && typeof body.tags === 'object' ? body.tags : body
         const result = (await writeTags(
           file,
-          body.tags,
+          tagsPayload,
           typeof body.coverUrl === 'string' ? body.coverUrl : '',
         )) as { format: string; tags: Record<string, string> }
         clearCoverCache()
@@ -380,7 +381,7 @@ export function createLocalRoutes(deps: LocalRouteDeps) {
           artist: typeof body.artist === 'string' ? body.artist : '',
           album: typeof body.album === 'string' ? body.album : '',
         })) as { results: unknown[]; sources: unknown[] }
-        sendJson(res, 200, { ok: true, results: result.results, sources: result.sources })
+        sendJson(res, 200, { ok: true, results: result.results, candidates: result.results, sources: result.sources })
       } catch (err) {
         fail(res, 500, 'ONLINE_SEARCH_FAILED', err instanceof Error ? err.message : String(err))
       }

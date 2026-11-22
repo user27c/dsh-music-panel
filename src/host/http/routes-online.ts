@@ -197,26 +197,61 @@ export function createOnlineRoutes(deps: OnlineRouteDeps) {
         netease: { ...summary.netease, capabilities: providers.PROVIDER_CAPABILITIES.netease },
         qq: { ...summary.qq, capabilities: providers.PROVIDER_CAPABILITIES.qq },
       }
-      sendJson(res, 200, { ok: true, providers: enriched })
+      const [cfg, cacheStats] = await Promise.all([deps.settings.read(), deps.onlineCache.stats()])
+      sendJson(res, 200, {
+        ok: true,
+        providers: enriched,
+        enabled: cfg.onlineSources,
+        quality: cfg.onlineQuality,
+        smartFallback: cfg.smartFallback,
+        cache: cacheStats,
+      })
       return true
     }
 
     if (pathname === '/online/search' && method === 'GET') {
-      const provider = (params.get('provider') || '').trim()
+      const providerParam = (params.get('provider') || params.get('source') || 'all').trim()
       const query = (params.get('q') || '').trim()
-      if (!isOnlineProvider(provider)) {
-        fail(res, 400, 'BAD_PROVIDER', '未知平台')
-        return true
-      }
+      const limit = Math.max(1, Math.min(80, Number(params.get('limit') || 30) || 30))
       if (!query) {
         fail(res, 400, 'NO_QUERY', '缺少搜索词')
         return true
       }
+
+      if (providerParam === 'all') {
+        const cfg = await deps.settings.read()
+        const targets = cfg.onlineSources.filter(isOnlineProvider)
+        const settled = await Promise.all(
+          targets.map(async (p) => {
+            try {
+              const cookie = await deps.providerStore.cookie(p)
+              const raw = await providers.search(p, query, cookie)
+              const enriched = await enrichOnlineTracks(p, raw.slice(0, limit))
+              return { provider: p, tracks: enriched, error: '' }
+            } catch (err) {
+              return { provider: p, tracks: [] as UnifiedTrack[], error: err instanceof Error ? err.message : String(err) }
+            }
+          }),
+        )
+        const tracks: UnifiedTrack[] = []
+        const errors: Record<string, string> = {}
+        for (const item of settled) {
+          tracks.push(...item.tracks)
+          if (item.error) errors[item.provider] = item.error
+        }
+        sendJson(res, 200, { ok: true, provider: 'all', query, tracks, results: tracks, errors })
+        return true
+      }
+
+      if (!isOnlineProvider(providerParam)) {
+        fail(res, 400, 'BAD_PROVIDER', '未知平台')
+        return true
+      }
       try {
-        const cookie = await deps.providerStore.cookie(provider)
-        const raw = await providers.search(provider, query, cookie)
-        const results = await enrichOnlineTracks(provider, raw)
-        sendJson(res, 200, { ok: true, provider, query, results })
+        const cookie = await deps.providerStore.cookie(providerParam)
+        const raw = await providers.search(providerParam, query, cookie)
+        const results = await enrichOnlineTracks(providerParam, raw.slice(0, limit))
+        sendJson(res, 200, { ok: true, provider: providerParam, query, tracks: results, results, errors: {} })
       } catch (err) {
         fail(res, 502, 'SEARCH_FAILED', err instanceof Error ? err.message : '在线搜索失败', { retryable: true })
       }
@@ -492,7 +527,7 @@ export function createOnlineRoutes(deps: OnlineRouteDeps) {
         const session = await deps.providerStore.session(provider)
         const result = await providers.discover(provider, kind, session)
         const songs = await enrichOnlineTracks(provider, result.songs)
-        sendJson(res, 200, { ok: true, provider, kind, name: result.name, trackCount: songs.length, songs })
+        sendJson(res, 200, { ok: true, provider, kind, name: result.name, trackCount: songs.length, songs, tracks: songs })
       } catch (err) {
         fail(res, 502, 'DISCOVER_FAILED', err instanceof Error ? err.message : '获取失败')
       }
@@ -528,7 +563,7 @@ export function createOnlineRoutes(deps: OnlineRouteDeps) {
         const session = await deps.providerStore.session(provider)
         const result = await providers.topListSongs(provider, id, cookie, session)
         const songs = await enrichOnlineTracks(provider, result.songs)
-        sendJson(res, 200, { ok: true, provider, id, name: result.name, cover: result.cover, songs })
+        sendJson(res, 200, { ok: true, provider, id, name: result.name, cover: result.cover, songs, tracks: songs })
       } catch (err) {
         fail(res, 502, 'TOPLIST_SONGS_FAILED', err instanceof Error ? err.message : '榜单曲目获取失败')
       }
@@ -588,6 +623,7 @@ export function createOnlineRoutes(deps: OnlineRouteDeps) {
           cover: result.cover,
           trackCount: result.trackCount,
           songs,
+          tracks: songs,
         })
       } catch (err) {
         fail(res, 502, 'PLAYLIST_SONGS_FAILED', err instanceof Error ? err.message : '歌单歌曲获取失败')
@@ -703,9 +739,19 @@ export function createOnlineRoutes(deps: OnlineRouteDeps) {
       }
       try {
         const session = await deps.providerStore.session(provider)
-        const mode = String(body.mode || 'qq')
+        const rawMode = String(body.mode || body.method || 'qq')
+        const mode = rawMode === 'wx' ? 'wx' : 'qq'
         const qr = await providers.loginStart(provider, session, mode)
-        sendJson(res, 200, { ok: true, provider, mode, key: qr.key, imageDataUrl: qr.imageDataUrl, url: qr.url })
+        sendJson(res, 200, {
+          ok: true,
+          provider,
+          mode,
+          key: qr.key,
+          token: qr.key,
+          imageDataUrl: qr.imageDataUrl,
+          qrDataUrl: qr.imageDataUrl,
+          url: qr.url,
+        })
       } catch (err) {
         fail(res, 502, 'LOGIN_START_FAILED', err instanceof Error ? err.message : '登录二维码获取失败')
       }
@@ -714,13 +760,14 @@ export function createOnlineRoutes(deps: OnlineRouteDeps) {
 
     if (pathname === '/online/login/status' && method === 'GET') {
       const provider = (params.get('provider') || '').trim()
-      const key = (params.get('key') || '').trim()
+      const key = (params.get('key') || params.get('token') || '').trim()
       if (!isOnlineProvider(provider) || !key) {
         fail(res, 400, 'BAD_REQUEST', '缺少 provider / key')
         return true
       }
       try {
-        const mode = String(params.get('mode') || 'qq')
+        const rawMode = String(params.get('mode') || params.get('method') || 'qq')
+        const mode = rawMode === 'wx' ? 'wx' : 'qq'
         const result = await providers.loginStatus(provider, key, mode)
         if (result.status === 'success') {
           await deps.providerStore.setLogin(provider, {
@@ -736,7 +783,12 @@ export function createOnlineRoutes(deps: OnlineRouteDeps) {
             vip_level: result.vipLevel ? String(result.vipLevel) : '',
           })
         }
-        sendJson(res, 200, { ok: true, status: result.status })
+        sendJson(res, 200, {
+          ok: true,
+          status: result.status === 'success' ? 'confirmed' : result.status,
+          rawStatus: result.status,
+          nickname: result.nickname || '',
+        })
       } catch (err) {
         fail(res, 502, 'LOGIN_STATUS_FAILED', err instanceof Error ? err.message : '登录状态查询失败')
       }
@@ -859,17 +911,21 @@ export function createOnlineRoutes(deps: OnlineRouteDeps) {
     }
 
     if (pathname === '/online/cache' && method === 'GET') {
-      sendJson(res, 200, { ok: true, ...(await deps.onlineCache.stats()) })
+      const cache = await deps.onlineCache.stats()
+      sendJson(res, 200, { ok: true, ...cache, cache })
       return true
     }
 
     if (pathname === '/online/cache' && method === 'POST') {
-      sendJson(res, 200, { ok: true, removed: await deps.onlineCache.clear() })
+      const removed = await deps.onlineCache.clear()
+      const cache = await deps.onlineCache.stats()
+      sendJson(res, 200, { ok: true, removed, cache })
       return true
     }
 
     if (pathname === '/online/cache/list' && method === 'GET') {
-      sendJson(res, 200, { ok: true, songs: await deps.onlineCache.listSongs() })
+      const [songs, cache] = await Promise.all([deps.onlineCache.listSongs(), deps.onlineCache.stats()])
+      sendJson(res, 200, { ok: true, songs, items: songs, cache })
       return true
     }
 

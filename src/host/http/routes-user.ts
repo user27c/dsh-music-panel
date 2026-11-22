@@ -79,7 +79,7 @@ export function createUserRoutes(deps: UserRouteDeps) {
       const level = Number(params.get('level') || 0) as LikeLevel
       const tracks = deps.userState.listLiked({ source, level })
       const map = deps.userState.getLikeLevelsMap()
-      sendJson(res, 200, { ok: true, tracks, map })
+      sendJson(res, 200, { ok: true, tracks, map, levels: map })
       return true
     }
 

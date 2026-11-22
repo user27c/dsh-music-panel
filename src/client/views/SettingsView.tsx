@@ -13,7 +13,8 @@ import { CloudIcon, FolderIcon, PlusIcon, SettingsIcon, SparklesIcon, TrashIcon 
 import { Dropdown, Switch } from '../components/ui/Primitives.tsx'
 
 export function SettingsView() {
-  const { config, providers, cache } = useStore(libraryStore)
+  const { config, providers, cache: rawCache } = useStore(libraryStore)
+  const cache = rawCache ?? { files: 0, bytes: 0, maxBytes: 10 * 1024 * 1024 * 1024 }
   const prefs = useStore(prefsStore)
   const [cacheItems, setCacheItems] = useState<CacheSongItem[]>([])
   const [showCacheList, setShowCacheList] = useState(false)
