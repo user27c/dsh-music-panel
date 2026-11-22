@@ -117,9 +117,11 @@ function MiniSpectrum({ playing }: { playing: boolean }) {
 }
 
 export function FloatingDock() {
+  const { nowPlayingOpen } = useStore(navStore)
   const playback = useSyncExternalStore(audioEngine.subscribeState, audioEngine.getState, audioEngine.getState)
   const time = useSyncExternalStore(audioEngine.subscribeTime, audioEngine.getTime, audioEngine.getTime)
   const { likeLevels } = useStore(libraryStore)
+  if (nowPlayingOpen) return null
   const track = playback.currentTrack
   const likeLevel = track ? ((likeLevels[track.key] ?? track.likeLevel ?? 0) as LikeLevel) : 0
 

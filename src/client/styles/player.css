@@ -3,9 +3,11 @@
 /* ── Floating Glass Dock ─────────────────────────────────────────────── */
 .mp-dock-wrap {
   position: absolute;
-  left: 14px;
-  right: 14px;
-  bottom: 12px;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 20px 16px 12px;
+  background: linear-gradient(180deg, transparent 0%, color-mix(in srgb, var(--mp-bg-base) 76%, transparent) 100%);
   z-index: var(--mp-z-dock);
   pointer-events: none;
 }
@@ -168,6 +170,14 @@
   }
 }
 
+/* Hide underlying rail & main when immersive stage is active so nothing bleeds through */
+.mp-root.is-stage-open > .mp-rail,
+.mp-root.is-stage-open > .mp-main {
+  opacity: 0;
+  pointer-events: none;
+  visibility: hidden;
+}
+
 /* ── Immersive NowPlaying Stage ──────────────────────────────────────── */
 .mp-stage {
   position: absolute;
@@ -175,7 +185,9 @@
   z-index: var(--mp-z-stage);
   display: flex;
   flex-direction: column;
-  background: var(--mp-bg-base);
+  background: color-mix(in srgb, var(--dsw-alias-bg-base, #0b0d12) 78%, rgba(8, 12, 22, 0.84));
+  backdrop-filter: blur(36px) saturate(140%);
+  -webkit-backdrop-filter: blur(36px) saturate(140%);
   overflow: hidden;
 }
 

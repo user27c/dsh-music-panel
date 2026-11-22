@@ -485,7 +485,7 @@ export function TrackGrid({
           }}
         >
           <div className="mp-card-cover-wrap">
-            <CoverArt track={track} size={180} radius={10} />
+            <CoverArt track={track} fill radius={10} />
             <span className="mp-card-play" aria-hidden="true">
               <PlayIcon size={15} />
             </span>

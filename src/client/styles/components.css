@@ -409,8 +409,10 @@
   padding: 10px;
   border-radius: var(--mp-r-lg);
   background: var(--mp-bg-layer-1);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   border: 1px solid var(--mp-border-1);
-  transition: transform var(--mp-t-fast) var(--mp-ease), border-color var(--mp-t-fast), background var(--mp-t-fast);
+  transition: transform var(--mp-t-fast) var(--mp-ease), border-color var(--mp-t-fast), background var(--mp-t-fast), box-shadow var(--mp-t-fast);
   cursor: pointer;
   text-align: left;
 }
@@ -418,6 +420,7 @@
   transform: translateY(-2px);
   border-color: var(--mp-border-3);
   background: var(--mp-bg-layer-2);
+  box-shadow: var(--mp-shadow-sm);
 }
 .mp-card-cover-wrap {
   position: relative;
@@ -426,6 +429,12 @@
   border-radius: var(--mp-r-md);
   overflow: hidden;
   background: var(--mp-bg-layer-2);
+}
+.mp-card-cover-wrap .mp-cover {
+  width: 100% !important;
+  height: 100% !important;
+  border: none;
+  border-radius: 0;
 }
 .mp-card-play {
   position: absolute;
@@ -490,13 +499,15 @@
   position: relative;
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 16px;
+  gap: 12px;
+  padding: 12px 14px;
   border-radius: var(--mp-r-lg);
   border: 1px solid var(--mp-border-1);
   background: linear-gradient(135deg, var(--mp-accent-soft), var(--mp-bg-layer-1) 70%);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   text-align: left;
-  transition: border-color var(--mp-t-fast), transform var(--mp-t-fast);
+  transition: border-color var(--mp-t-fast), transform var(--mp-t-fast), background var(--mp-t-fast);
 }
 .mp-hero-tile:hover {
   border-color: var(--mp-accent-border);
@@ -511,9 +522,11 @@
   margin-bottom: 20px;
 }
 .mp-stat-card {
-  padding: 16px;
+  padding: 16px 18px;
   border-radius: var(--mp-r-lg);
   background: var(--mp-bg-layer-1);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   border: 1px solid var(--mp-border-1);
 }
 .mp-stat-label {
@@ -528,39 +541,68 @@
 }
 
 .mp-chart-card {
-  padding: 16px;
+  padding: 16px 18px;
   border-radius: var(--mp-r-lg);
   background: var(--mp-bg-layer-1);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   border: 1px solid var(--mp-border-1);
   margin-bottom: 20px;
 }
 .mp-bars {
   display: flex;
   align-items: flex-end;
-  gap: 4px;
-  height: 112px;
-  padding-top: 12px;
+  gap: 10px;
+  height: 132px;
+  padding-top: 16px;
 }
 .mp-bar-col {
   flex: 1;
-  min-width: 4px;
+  min-width: 14px;
+  max-width: 56px;
   height: 100%;
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
   align-items: center;
+  gap: 5px;
+}
+.mp-bar-val {
+  font-size: 10.5px;
+  color: var(--mp-text-3);
+  font-variant-numeric: tabular-nums;
 }
 .mp-bar-fill {
   width: 100%;
-  max-width: 18px;
-  min-height: 3px;
-  border-radius: 4px 4px 2px 2px;
-  background: var(--mp-accent);
-  opacity: 0.85;
+  max-width: 24px;
+  min-height: 4px;
+  border-radius: 6px 6px 2px 2px;
+  background: linear-gradient(180deg, var(--mp-accent), color-mix(in srgb, var(--mp-accent) 55%, transparent));
+  opacity: 0.9;
   transition: height var(--mp-t-mid) var(--mp-ease), opacity var(--mp-t-fast);
 }
 .mp-bar-col:hover .mp-bar-fill {
   opacity: 1;
+}
+.mp-bar-label {
+  font-size: 10.5px;
+  color: var(--mp-text-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.mp-stat-row {
+  display: grid;
+  grid-template-columns: 32px 42px minmax(0, 1.8fr) 88px 68px 36px;
+  align-items: center;
+  gap: 12px;
+  height: var(--mp-row-h);
+  padding: 0 10px;
+  border-radius: var(--mp-r-md);
+  transition: background var(--mp-t-fast);
+}
+.mp-stat-row:hover {
+  background: var(--mp-bg-hover);
 }
 
 /* ── Full-Width Settings Page ────────────────────────────────────────── */
@@ -574,6 +616,8 @@
   padding: 18px 20px;
   border-radius: var(--mp-r-lg);
   background: var(--mp-bg-layer-1);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   border: 1px solid var(--mp-border-1);
   display: flex;
   flex-direction: column;

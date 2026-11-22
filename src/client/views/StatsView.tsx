@@ -132,18 +132,25 @@ export function StatsView() {
 
           {daily.length > 0 ? (
             <div className="mp-chart-card">
-              <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 4 }}>{t('stats.dailyTrend')}</div>
-              <div className="mp-bars">
-                {daily.slice(-45).map((pt) => {
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
+                <div style={{ fontSize: 13, fontWeight: 600 }}>{t('stats.dailyTrend')}</div>
+                <div style={{ fontSize: 11.5, color: 'var(--mp-text-3)' }}>
+                  {daily.length} 个活跃日 · 单日峰值 {Math.max(...daily.map((d) => d.plays))} 次
+                </div>
+              </div>
+              <div className="mp-bars" style={{ borderBottom: '1px solid var(--mp-border-1)', paddingBottom: 6 }}>
+                {daily.slice(-30).map((pt) => {
                   const score = pt.seconds || pt.plays * 60
-                  const pct = Math.max(4, Math.round((score / maxSec) * 100))
+                  const pct = Math.max(8, Math.round((score / maxSec) * 100))
                   return (
                     <div
                       key={pt.day}
                       className="mp-bar-col"
                       title={`${pt.day}：${pt.plays} 次 · ${formatDurationHuman(pt.seconds)}`}
                     >
+                      <span className="mp-bar-val">{pt.plays}</span>
                       <div className="mp-bar-fill" style={{ height: `${pct}%` }} />
+                      <span className="mp-bar-label">{pt.day.slice(5)}</span>
                     </div>
                   )
                 })}
@@ -173,7 +180,7 @@ export function StatsView() {
               {data.rows.slice(0, 50).map((row, idx) => (
                 <div
                   key={row.key}
-                  className="mp-track-row"
+                  className="mp-stat-row"
                   onDoubleClick={() => playStatRows(idx)}
                 >
                   <div className="mp-track-idx">{idx + 1}</div>
@@ -202,9 +209,12 @@ export function StatsView() {
                     </div>
                     <div className="mp-track-sub">{row.artist || '未知歌手'}</div>
                   </div>
-                  <div className="mp-track-album">{formatDurationHuman(row.playSeconds)}</div>
-                  <span className="mp-badge mp-num">{row.plays} 次</span>
-                  <div />
+                  <div className="mp-track-album" style={{ textAlign: 'right' }}>
+                    {formatDurationHuman(row.playSeconds)}
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                    <span className="mp-badge mp-num">{row.plays} 次</span>
+                  </div>
                   <button
                     type="button"
                     className="mp-icon-btn"
@@ -219,16 +229,19 @@ export function StatsView() {
           ) : (
             <div className="mp-track-list">
               {data.topArtists.map((art, idx) => (
-                <div key={art.artist} className="mp-track-row">
+                <div key={art.artist} className="mp-stat-row">
                   <div className="mp-track-idx">{idx + 1}</div>
                   <CoverArt url={art.coverUrl} size={40} radius="50%" />
                   <div className="mp-track-meta">
                     <div className="mp-track-title">{art.artist}</div>
                     <div className="mp-track-sub">{art.trackCount} 首曲目</div>
                   </div>
-                  <div className="mp-track-album">{formatDurationHuman(art.playSeconds)}</div>
-                  <span className="mp-badge mp-num">{art.plays} 次</span>
-                  <div />
+                  <div className="mp-track-album" style={{ textAlign: 'right' }}>
+                    {formatDurationHuman(art.playSeconds)}
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                    <span className="mp-badge mp-num">{art.plays} 次</span>
+                  </div>
                   <div />
                 </div>
               ))}

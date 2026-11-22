@@ -107,12 +107,14 @@ export function CoverArt({
   track,
   url,
   size = 40,
+  fill = false,
   radius,
   className = '',
 }: {
   track?: UnifiedTrack | null
   url?: string
   size?: number
+  fill?: boolean
   radius?: number | string
   className?: string
 }) {
@@ -141,8 +143,8 @@ export function CoverArt({
     <div
       className={`mp-cover ${className}`}
       style={{
-        width: size,
-        height: size,
+        width: fill ? '100%' : size,
+        height: fill ? '100%' : size,
         ...(radius !== undefined ? { borderRadius: radius } : {}),
       }}
     >
@@ -150,7 +152,8 @@ export function CoverArt({
         <img
           src={src}
           alt={track?.title ?? ''}
-          loading="lazy"
+          decoding="async"
+          referrerPolicy="no-referrer"
           onError={() => {
             if (rawOnline && !viaProxy) setViaProxy(true)
             else setFailed(true)

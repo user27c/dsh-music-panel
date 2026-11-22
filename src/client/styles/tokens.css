@@ -92,10 +92,22 @@
   --mp-row-h: 64px;
 }
 
-.mp-root button,
-.mp-overlay button,
-.mp-header-pill button,
-.mp-composer-cluster button {
+/* Wallpaper & Liquid Glass Mode: lift secondary/tertiary text contrast & border crispness */
+html[data-dsh-wallpaper] .mp-root,
+body[data-we-wallpaper] .mp-root,
+html[data-dsh-wallpaper] .mp-overlay,
+body[data-we-wallpaper] .mp-overlay {
+  --mp-text-2: rgba(235, 240, 250, 0.84);
+  --mp-text-3: rgba(206, 215, 232, 0.66);
+  --mp-border-1: rgba(255, 255, 255, 0.11);
+  --mp-border-2: rgba(255, 255, 255, 0.18);
+  --mp-border-3: rgba(255, 255, 255, 0.28);
+  --mp-glass-bg: rgba(12, 16, 28, 0.72);
+  --mp-glass-strong: rgba(14, 19, 32, 0.88);
+}
+
+/* Zero-specificity button reset so .mp-btn / .mp-chip / .mp-switch / .mp-play-circle never get overridden */
+:where(.mp-root button, .mp-overlay button, .mp-header-pill button, .mp-composer-cluster button) {
   font: inherit;
   color: inherit;
   background: none;

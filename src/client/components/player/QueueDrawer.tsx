@@ -3,7 +3,7 @@
  * from both the main MusicPanel, NowPlayingStage, and any DSH Chat screen).
  */
 
-import { useState, useSyncExternalStore } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import { formatTime } from '../../../shared/track.ts'
 import { audioEngine } from '../../engine/audio-engine.ts'
 import { t } from '../../i18n.ts'
@@ -16,6 +16,18 @@ export function QueueDrawer() {
   const playback = useSyncExternalStore(audioEngine.subscribeState, audioEngine.getState, audioEngine.getState)
   const [dragIdx, setDragIdx] = useState<number | null>(null)
   const [overIdx, setOverIdx] = useState<number | null>(null)
+
+  useEffect(() => {
+    if (!queueDrawerOpen) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation()
+        navStore.toggleQueueDrawer(false)
+      }
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [queueDrawerOpen])
 
   if (!queueDrawerOpen) return null
 

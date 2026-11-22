@@ -13,10 +13,12 @@ import { CoverArt, EmptyState } from '../components/ui/Primitives.tsx'
 import { TrackList } from '../components/track/TrackList.tsx'
 
 export function DiscoverView() {
-  const { config, providers } = useStore(libraryStore)
+  const { initialized, config, providers } = useStore(libraryStore)
   const enabled = config.onlineSources
   const [provider, setProvider] = useState<OnlineProvider>(() => enabled[0] || 'kugou')
-  const cached = viewCache.discover.get(provider)
+  const isLoggedIn = Boolean(providers[provider]?.loggedIn)
+  const discoverKey = `${provider}:${isLoggedIn ? 'in' : 'out'}` as OnlineProvider
+  const cached = viewCache.discover.get(discoverKey)
   const [daily, setDaily] = useState<UnifiedTrack[]>(() => cached?.daily ?? [])
   const [toplists, setToplists] = useState<TopListSummary[]>(() => cached?.toplists ?? [])
   const [recPlaylists, setRecPlaylists] = useState<OnlinePlaylistSummary[]>(() => cached?.recPlaylists ?? [])
@@ -48,9 +50,9 @@ export function DiscoverView() {
   }, [])
 
   useEffect(() => {
-    if (enabled.length === 0) return
+    if (!initialized || enabled.length === 0) return
     const force = reloadTick > 0
-    const hit = viewCache.discover.get(provider)
+    const hit = viewCache.discover.get(discoverKey)
     if (!force && hit) {
       setDaily(hit.daily)
       setToplists(hit.toplists)
@@ -60,7 +62,6 @@ export function DiscoverView() {
     }
     let cancelled = false
     setLoading(true)
-    const isLoggedIn = Boolean(providers[provider]?.loggedIn)
 
     Promise.allSettled([
       isLoggedIn ? musicApi.discover(provider, 'daily', force) : Promise.resolve({ ok: true as const, tracks: [] }),
@@ -71,7 +72,7 @@ export function DiscoverView() {
       const nextDaily = dRes.status === 'fulfilled' ? dRes.value.tracks || [] : []
       const nextTop = tRes.status === 'fulfilled' ? (tRes.value.lists || []).slice(0, 12) : []
       const nextRec = pRes.status === 'fulfilled' ? (pRes.value.playlists || []).slice(0, 12) : []
-      viewCache.discover.set(provider, {
+      viewCache.discover.set(discoverKey, {
         daily: nextDaily,
         toplists: nextTop,
         recPlaylists: nextRec,
@@ -86,9 +87,9 @@ export function DiscoverView() {
     return () => {
       cancelled = true
     }
-  }, [provider, enabled.length, providers[provider]?.loggedIn, reloadTick])
+  }, [initialized, provider, discoverKey, isLoggedIn, enabled.length, reloadTick])
 
-  const loggedIn = Boolean(providers[provider]?.loggedIn)
+  const loggedIn = isLoggedIn
 
   return (
     <div>
@@ -224,7 +225,7 @@ export function DiscoverView() {
                     }}
                   >
                     <div className="mp-card-cover-wrap">
-                      <CoverArt url={list.cover} size={180} radius={10} />
+                      <CoverArt url={list.cover} fill radius={10} />
                       <span className="mp-card-play" aria-hidden="true">
                         <PlayIcon size={15} />
                       </span>
@@ -272,7 +273,7 @@ export function DiscoverView() {
                     }}
                   >
                     <div className="mp-card-cover-wrap">
-                      <CoverArt url={pl.cover} size={180} radius={10} />
+                      <CoverArt url={pl.cover} fill radius={10} />
                       <span className="mp-card-play" aria-hidden="true">
                         <PlayIcon size={15} />
                       </span>

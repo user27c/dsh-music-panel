@@ -297,7 +297,7 @@ export function LocalLibraryView() {
               }}
             >
               <div className="mp-card-cover-wrap">
-                <CoverArt track={grp.sample} size={180} radius={10} />
+                <CoverArt track={grp.sample} fill radius={10} />
                 <span
                   className="mp-card-play"
                   onClick={(e) => {

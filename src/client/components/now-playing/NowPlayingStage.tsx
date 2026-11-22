@@ -69,11 +69,14 @@ export function NowPlayingStage() {
     }
   }, [nowPlayingOpen, track?.key, track?.coverUrl, track?.hasCover, coverVersion])
 
-  // Escape closes stage
+  // Escape closes stage (unless QueueDrawer or a modal is currently on top)
   useEffect(() => {
     if (!nowPlayingOpen) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') navStore.openNowPlaying(false)
+      if (e.key !== 'Escape') return
+      const snap = navStore.getSnapshot()
+      if (snap.queueDrawerOpen || snap.modal) return
+      navStore.openNowPlaying(false)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)

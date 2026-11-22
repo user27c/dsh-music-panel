@@ -95,7 +95,11 @@ export function MusicPanel() {
   )
 
   return (
-    <div ref={rootRef} className="mp-root" data-density={prefs.density}>
+    <div
+      ref={rootRef}
+      className={`mp-root ${nav.nowPlayingOpen ? 'is-stage-open' : ''}`}
+      data-density={prefs.density}
+    >
       {/* Mobile Drawer Backdrop */}
       {nav.railDrawerOpen ? (
         <div className="mp-rail-backdrop" onClick={() => navStore.setRailDrawer(false)} />
@@ -342,9 +346,9 @@ export function MusicPanel() {
         </main>
 
         <FloatingDock />
-        <NowPlayingStage />
       </div>
 
+      <NowPlayingStage />
       <ModalsHost />
       <ToastHost />
     </div>
