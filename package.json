@@ -1,9 +1,10 @@
 {
   "name": "dsh-music-panel",
-  "version": "0.11.1",
+  "version": "2.0.0",
   "type": "module",
-  "description": "Local music library for DeepSeek Harness: scan a folder, browse tracks with cover art and tags, and play through a sidebar-panel player with loop, shuffle and volume. · DSH 本地音乐插件：扫描音乐目录、读取封面与标签、侧栏入口 + 全屏播放器。",
+  "description": "DSH Sonic Space: unified local Hi-Fi library and online music player (KuGou / NetEase / QQ) with word-by-word lyrics, hybrid playlists, and deep DeepSeek Harness AI integration.",
   "license": "MIT",
+  "main": "lib/index.js",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Aliboder/dsh-music-panel.git"
@@ -24,29 +25,31 @@
     "player",
     "audio"
   ],
+  "engines": {
+    "node": "^22.19.0 || >=24.0.0"
+  },
   "scripts": {
-    "test": "node tools/unit.mjs && node tools/smoke.mjs",
-    "check": "node --check index.js && node --check client.js && node --check lib/config.js && node --check lib/control.js && node --check lib/favorites.js && node --check lib/http.js && node --check lib/json-store.js && node --check lib/library.js && node --check lib/like-levels.js && node --check lib/lyrics.js && node --check lib/lyrics-search.js && node --check lib/lyrics-write.js && node --check lib/meta.js && node --check lib/online-cache.js && node --check lib/online.js && node --check lib/playback.js && node --check lib/play-counts.js && node --check lib/playlists.js && node --check lib/provider-store.js && node --check lib/providers/index.js && node --check lib/providers/krc.js && node --check lib/providers/kugou.js && node --check lib/providers/netease.js && node --check lib/providers/qq.js && node --check lib/providers/qrc.js && node --check lib/providers/yrc.js && node --check lib/providers/vendor/qrcode.mjs && node --check lib/routes.js && node --check lib/settings.js && node --check lib/stats.js && node --check lib/tags.js && node --check tools/smoke.mjs && node --check tools/unit.mjs && node --check tools/verify.mjs",
+    "build": "tsdown",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "check": "pnpm typecheck && pnpm test && pnpm build",
     "pack:check": "npm pack --dry-run"
   },
   "exports": {
-    ".": "./index.js",
-    "./client": "./client.js",
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg"
   },
   "files": [
-    "index.js",
-    "client.js",
-    "lib/**/*.js",
+    "lib",
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg",
     "README.md",
     "LICENSE",
-    "CHANGELOG.md",
-    "lib/**/*.mjs"
+    "CHANGELOG.md"
   ],
   "dsh": {
     "bundle": {
@@ -66,5 +69,17 @@
     "music-metadata": "^12.3.4",
     "node-id3": "^0.2.9",
     "pinyin-pro": "^3.29.5"
+  },
+  "devDependencies": {
+    "@types/jsdom": "^28.0.0",
+    "@types/node": "^22.20.0",
+    "@types/react": "^18.3.28",
+    "@types/react-dom": "^18.3.7",
+    "jsdom": "^29.0.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "tsdown": "^0.22.14",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.8"
   }
 }
