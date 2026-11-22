@@ -302,4 +302,84 @@ describe('Phase 1 Host: SQLite migration, hybrid playlists, cache, SSE & AI tool
       }
     })
   })
+
+  it('built lib/index.js ESM bundle boots Cordis plugin, serves HTTP & registers all 5 AI tools', async () => {
+    await withTempDir(async (dir) => {
+      const prevDshHome = process.env.DSH_HOME
+      process.env.DSH_HOME = dir
+      const mod = (await import('../lib/index.js')) as {
+        name: string
+        inject: string[]
+        apply: (ctx: Record<string, unknown>, config?: Record<string, unknown>) => void
+      }
+
+      expect(mod.name).toBe('music')
+      expect(mod.inject).toEqual(['webServer'])
+
+      let mountedHandler: ((req: http.IncomingMessage, res: http.ServerResponse) => void) | null = null
+      const toolNames: string[] = []
+      const disposers: Array<() => void> = []
+
+      const fakeCtx = {
+        webServer: {
+          register(spec: { kind: string; path: string; handler: (req: http.IncomingMessage, res: http.ServerResponse) => void }) {
+            expect(spec.kind).toBe('prefix')
+            expect(spec.path).toBe('/music')
+            mountedHandler = spec.handler
+            return () => {
+              mountedHandler = null
+            }
+          },
+        },
+        effect(fn: () => void | (() => void)) {
+          const dispose = fn()
+          if (typeof dispose === 'function') disposers.push(dispose)
+        },
+        get(service: string) {
+          if (service === 'tools') {
+            return {
+              register(def: { name: string }) {
+                toolNames.push(def.name)
+                return () => {}
+              },
+            }
+          }
+          if (service === 'systemPrompt') {
+            return {
+              register() {
+                return () => {}
+              },
+            }
+          }
+          return null
+        },
+      }
+
+      mod.apply(fakeCtx)
+      expect(mountedHandler).toBeTruthy()
+      expect(toolNames.sort()).toEqual([
+        'music_control',
+        'music_curate',
+        'music_library_assist',
+        'music_search',
+        'music_state',
+      ])
+
+      const server = http.createServer((req, res) => {
+        mountedHandler?.(req, res)
+      })
+      await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
+      const port = (server.address() as { port: number }).port
+      try {
+        const res = await (await fetch(`http://127.0.0.1:${port}/music/config`)).json()
+        expect(res.ok).toBe(true)
+        expect(res.config.onlineSources).toEqual(['kugou'])
+      } finally {
+        await new Promise<void>((r) => server.close(() => r()))
+        for (const fn of disposers) fn()
+        if (prevDshHome === undefined) delete process.env.DSH_HOME
+        else process.env.DSH_HOME = prevDshHome
+      }
+    })
+  })
 })

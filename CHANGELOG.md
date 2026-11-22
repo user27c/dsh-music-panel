@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.0.0 — DSH Sonic Space
+
+### 架构与工程化重构
+
+- **TypeScript + tsdown + Vitest 现代化工程底座**：全面拆解原 12,426 行 `client.js` 与 1,727 行 `lib/routes.js`，输出零警告单文件产物 `lib/index.js`（Host ESM）与 `lib/client.js`（`window.__ModuleLoader__` CJS）。
+- **SQLite 混合持久化（`node:sqlite` WAL 模式）**：本地曲库索引、统一 1–3 心收藏、400 天跨源听歌统计、统一播放历史、本地+在线混合歌单与缓存索引迁入 `music.db`；首次启动自动备份旧 JSON 至 `backup-v0.11/` 并幂等迁移；凭证 `providers.json`（`0600`）与 `settings.json` 保持独立隔离。
+- **常驻 SSE 双向控制通道（`/music/events` + `/music/control/ack`）**：AI 播控指令常驻 `shell.overlay`，即使未打开音乐面板也能即时执行并返回真实状态回执。
+
+### 产品体验与视觉升级
+
+- **全新「声学琉璃」设计语言与空间双栏导航**：100% 对齐 DSH `--dsw-alias-*` 语义令牌，完美适配浅色 / 深色双主题；移除原生 `<select>` 与 Emoji；支持容器查询三档自适应（208px 侧栏 → 58px 图标栏 → 抽屉）。
+- **沉浸式全屏播放舞台（NowPlayingStage）**：双栏 / 纯歌词 / 沉浸三模式、专辑封面主色动态氛围光、KRC/QRC/YRC 逐字卡拉OK扫光 + 翻译 + 音译、本地与在线统一歌词偏移校准。
+- **Web 浏览器流式首播 + 10GB 磁盘缓存**：原生 HTTP 206 Range 边播边缓存、Focus Ducking 25% 专注低音、睡眠定时淡出、`BroadcastChannel` 多标签页状态镜像与一键接管播放。
+- **新视图与 AI 协同**：新增「发现音乐」（每日推荐、三平台榜单、推荐歌单）、独立全宽「设置页」、跨源「听歌统计」仪表盘、本地回收站恢复 UI 与 5 个安全分级 AI 工具（`music_state` / `music_search` / `music_control` / `music_curate` / `music_library_assist`）。
+
 ## 0.11.1
 
 ### 新增

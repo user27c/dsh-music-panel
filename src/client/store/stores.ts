@@ -421,6 +421,7 @@ class LibraryStore extends ExternalStore<LibraryState> {
       this.refreshLikes(),
       this.refreshPlaylists(),
     ])
+    migrateLegacyBrowserHistory()
     this.setState({ initialized: true })
   }
 
@@ -600,15 +601,49 @@ export interface NavState {
 }
 
 const SEARCH_HIST_KEY = 'dsh-music.searchHistory.v2'
+const LEGACY_SEARCH_HIST_KEY = 'dsh-music.search-history'
+const LEGACY_ONLINE_HIST_KEY = 'mu.onlineHistory'
+const MIGRATED_V2_KEY = 'dsh-music.migrated.v2'
 
 function loadSearchHistory(): string[] {
   if (typeof localStorage === 'undefined') return []
   try {
-    const raw = localStorage.getItem(SEARCH_HIST_KEY)
+    const raw = localStorage.getItem(SEARCH_HIST_KEY) ?? localStorage.getItem(LEGACY_SEARCH_HIST_KEY)
     const arr = raw ? JSON.parse(raw) : []
     return Array.isArray(arr) ? arr.filter((s): s is string => typeof s === 'string').slice(0, 12) : []
   } catch {
     return []
+  }
+}
+
+export function migrateLegacyBrowserHistory(): void {
+  if (typeof localStorage === 'undefined') return
+  try {
+    if (localStorage.getItem(MIGRATED_V2_KEY) === '1') return
+    const raw = localStorage.getItem(LEGACY_ONLINE_HIST_KEY)
+    if (raw) {
+      const items = JSON.parse(raw)
+      if (Array.isArray(items)) {
+        for (const it of items.slice(0, 40).reverse()) {
+          const provider = typeof it?.provider === 'string' ? it.provider : ''
+          const id = typeof it?.id === 'string' ? it.id : ''
+          if (provider && id) {
+            void musicApi
+              .recordHistory(`online:${provider}:${id}`, {
+                title: String(it.title || id),
+                artist: String(it.artist || ''),
+                album: String(it.album || ''),
+                coverUrl: String(it.coverUrl || ''),
+                durationSec: Number(it.durationSec) || 0,
+              })
+              .catch(() => {})
+          }
+        }
+      }
+    }
+    localStorage.setItem(MIGRATED_V2_KEY, '1')
+  } catch {
+    // non-fatal
   }
 }
 
