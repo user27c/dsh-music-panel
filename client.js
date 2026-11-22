@@ -227,6 +227,7 @@ window.__ModuleLoader__.load({
         'online.clearedUnplayable': '已移除 {n} 首无法播放的歌曲',
         'online.removeFromHistory': '从最近播放中移除',
         'online.removedFromHistory': '已从最近播放中移除',
+        'online.playNext': '下一首播放',
         'online.vipOnly': '该曲目暂不可播放（需要会员购买或该曲目无版权）',
         'online.sort': '排序',
         'online.sort.default': '默认顺序',
@@ -343,6 +344,9 @@ window.__ModuleLoader__.load({
         'onboarding.step3Title': '让曲库更完整',
         'onboarding.step3Text': '右键歌曲可编辑元数据、在线匹配封面与标签、搜索在线歌词；播放页「Aa」调整歌词样式，设置页管理外观与播放行为。',
         'page.details': '详细信息',
+        'page.loading': '加载中…',
+        'page.path': '文件路径',
+        'page.lyricSettings': '歌词设置',
         'page.noPlaylists': '还没有歌单',
         'page.newPlaylistAdd': '新建歌单并添加',
         'page.editMeta': '编辑元数据',
@@ -586,6 +590,7 @@ window.__ModuleLoader__.load({
         'online.clearedUnplayable': 'Removed {n} unplayable track(s)',
         'online.removeFromHistory': 'Remove from recently played',
         'online.removedFromHistory': 'Removed from recently played',
+        'online.playNext': 'Play next',
         'online.vipOnly': 'This track cannot play (needs a purchase or is unlicensed)',
         'online.sort': 'Sort',
         'online.sort.default': 'Default order',
@@ -702,6 +707,9 @@ window.__ModuleLoader__.load({
         'onboarding.step3Title': 'Make the library complete',
         'onboarding.step3Text': 'Right-click a song to edit tags, match covers and metadata online, or search online lyrics. The "Aa" panel on the player page tunes the lyric style.',
         'page.details': 'Details',
+        'page.loading': 'Loading…',
+        'page.path': 'File path',
+        'page.lyricSettings': 'Lyric settings',
         'page.noPlaylists': 'No playlists yet',
         'page.newPlaylistAdd': 'New playlist and add',
         'page.editMeta': 'Edit metadata',
@@ -1250,37 +1258,72 @@ window.__ModuleLoader__.load({
     // The Host returns raw LRC for online tracks (local tracks get parsed lines
     // from /lyrics), so the client needs a small parser of its own.
     function parseLrcText(text) {
-      var lines = []
-      String(text || '')
-        .split(/\r?\n/)
-        .forEach(function (raw) {
-          var match = /^\[(\d{1,2}):(\d{1,2}(?:\.\d+)?)\](.*)$/.exec(raw.trim())
-          if (match === null) return
-          var time = Number(match[1]) * 60 + Number(match[2])
-          if (!isFinite(time)) return
-          var content = match[3].trim()
-          for (var i = 0; i < lines.length; i += 1) {
-            if (lines[i].time === time) {
-              if (lines[i].text === '' && content !== '') lines[i].text = content
-              return
-            }
-          }
-          lines.push({ time: time, text: content, translation: '' })
+      var rows = []
+      var offsetMs = 0
+      var linesRaw = String(text || '').split(/\r?\n/)
+      linesRaw.forEach(function (raw) {
+        var line = raw.trim()
+        if (line === '') return
+        var offMatch = /^\[offset\s*:\s*([+-]?\d+)\s*\]$/i.exec(line)
+        if (offMatch !== null) {
+          offsetMs = Number(offMatch[1]) || 0
+          return
+        }
+        if (/^\[(ar|al|ti|by|re|ve|length)\s*:[^\]]*\]$/i.test(line)) return
+        var tagRe = /\[(\d{1,2}):(\d{1,2})(?:[.:](\d{1,3}))?\]/g
+        var times = []
+        var m
+        while ((m = tagRe.exec(line)) !== null) {
+          var mins = Number(m[1])
+          var secs = Number(m[2])
+          var frac = m[3] === undefined ? 0 : Number('0.' + String(m[3]).padEnd(3, '0'))
+          var t = mins * 60 + secs + frac
+          if (isFinite(t)) times.push(t)
+        }
+        if (times.length === 0) return
+        var content = line.replace(/\[(\d{1,2}):(\d{1,2})(?:[.:](\d{1,3}))?\]/g, '').trim()
+        times.forEach(function (t) {
+          rows.push({ time: t, text: content })
         })
-      lines.sort(function (left, right) {
+      })
+      if (offsetMs !== 0) {
+        rows.forEach(function (r) {
+          r.time = Math.max(0, r.time - offsetMs / 1000)
+        })
+      }
+      rows.sort(function (left, right) {
         return left.time - right.time
       })
-      return lines
+      var merged = []
+      rows.forEach(function (row) {
+        var last = merged[merged.length - 1]
+        if (
+          last !== undefined &&
+          row.text !== '' &&
+          last.text !== row.text &&
+          row.time - last.time <= 0.25
+        ) {
+          if (last.text === '') last.text = row.text
+          else if (last.translation === '') last.translation = row.text
+          else last.translation = last.translation + '\n' + row.text
+          return
+        }
+        merged.push({ time: row.time, text: row.text, translation: '' })
+      })
+      return merged.filter(function (row) {
+        return row.text !== '' || row.translation !== ''
+      })
     }
 
     function mergeLyricTranslation(lines, translationText) {
-      var map = {}
-      parseLrcText(translationText).forEach(function (item) {
-        map[item.time.toFixed(2)] = item.text
-      })
+      var trans = parseLrcText(translationText)
+      if (trans.length === 0 || lines.length === 0) return lines
+      var ti = 0
       lines.forEach(function (line) {
-        var hit = map[line.time.toFixed(2)]
-        if (hit !== undefined) line.translation = hit
+        while (ti < trans.length && trans[ti].time < line.time - 0.25) ti += 1
+        if (ti < trans.length && Math.abs(trans[ti].time - line.time) <= 0.25 && trans[ti].text !== '') {
+          line.translation = trans[ti].text
+        }
       })
       return lines
     }
@@ -1325,6 +1368,50 @@ window.__ModuleLoader__.load({
         }
         return lines
       })
+    }
+
+    /** Shared lyric cache + in-flight deduplication across HeaderLyric / ComposerLyrics / NowPlaying. */
+    var lyricMemCache = new Map()
+    var lyricInflight = new Map()
+
+    function invalidateLyricCache(path) {
+      if (!path) return
+      Array.from(lyricMemCache.keys()).forEach(function (k) {
+        if (k === path || k.indexOf(path + '|') === 0) lyricMemCache.delete(k)
+      })
+    }
+
+    function loadTrackLyricsCached(path, orderStr) {
+      var online = onlinePathOf(path)
+      var key = online !== null ? path : path + '|' + (orderStr || 'embedded,lrc')
+      if (lyricMemCache.has(key)) return Promise.resolve(lyricMemCache.get(key))
+      if (lyricInflight.has(key)) return lyricInflight.get(key)
+      var promise = (
+        online !== null
+          ? loadOnlineLyrics(online).then(function (lines) {
+              return { lines: lines, timed: lines.length > 0, offsetMs: 0 }
+            })
+          : getJson(API + 'lyrics?path=' + encodeURIComponent(path) + '&order=' + encodeURIComponent(orderStr || 'embedded,lrc')).then(function (body) {
+              return {
+                lines: Array.isArray(body.lines) ? body.lines : [],
+                timed: body.timed === true,
+                offsetMs: Number(body.offsetMs) || 0,
+              }
+            })
+      ).then(function (res) {
+        lyricInflight.delete(key)
+        lyricMemCache.set(key, res)
+        if (lyricMemCache.size > 24) {
+          var oldest = lyricMemCache.keys().next().value
+          if (oldest !== undefined) lyricMemCache.delete(oldest)
+        }
+        return res
+      }, function (err) {
+        lyricInflight.delete(key)
+        throw err
+      })
+      lyricInflight.set(key, promise)
+      return promise
     }
 
     function formatBytes(bytes) {
@@ -1823,6 +1910,7 @@ window.__ModuleLoader__.load({
       /** Bumped per load so a stale download cannot overwrite a newer track. */
       var loadToken = 0
       var pendingAutoplay = false
+      var pendingSeekCleanup = null
       var randomOrder = []
       var listeners = []
       var timeListeners = []
@@ -1978,15 +2066,29 @@ window.__ModuleLoader__.load({
         var duration = state.duration > 0 ? state.duration : item.durationSec || 0
         // Keep the saved queue bounded (playback.json caps at 500): store a
         // window around the current track so restore never picks the wrong one.
-        var queuePaths = state.queue.map(function (track) {
-          return track.path
-        })
+        var windowQueue = state.queue
         var index = state.index
-        if (queuePaths.length > 500) {
-          var start = Math.max(0, Math.min(index - 250, queuePaths.length - 500))
-          queuePaths = queuePaths.slice(start, start + 500)
+        if (windowQueue.length > 500) {
+          var start = Math.max(0, Math.min(index - 250, windowQueue.length - 500))
+          windowQueue = windowQueue.slice(start, start + 500)
           index -= start
         }
+        var queuePaths = []
+        var onlineMeta = {}
+        windowQueue.forEach(function (track) {
+          if (!track || !track.path) return
+          queuePaths.push(track.path)
+          if (onlinePathOf(track.path) !== null) {
+            onlineMeta[track.path] = {
+              title: track.title || '',
+              artist: track.artist || '',
+              album: track.album || '',
+              coverUrl: track.coverUrl || '',
+              durationSec: Number(track.durationSec) || 0,
+              onlineProvider: track.onlineProvider || '',
+            }
+          }
+        })
         try {
           postJson(API + 'state', {
             queue: queuePaths,
@@ -1995,6 +2097,7 @@ window.__ModuleLoader__.load({
             durationSec: duration,
             loop: state.loop,
             order: state.order,
+            onlineMeta: onlineMeta,
           }).catch(function () {})
         } catch (error) {
           // Best effort.
@@ -2011,8 +2114,8 @@ window.__ModuleLoader__.load({
         if (state.playing && !audio.paused) {
           var delta = current - session.lastTime
           // A seek produces a large or negative jump; only natural playback
-          // advances count toward listening time.
-          if (delta > 0 && delta <= 3) {
+          // advances count toward listening time (allow up to 15s for throttled background tabs).
+          if (delta > 0 && delta <= 15) {
             session.seconds += delta
             session.pending += delta
           }
@@ -2021,7 +2124,7 @@ window.__ModuleLoader__.load({
 
         var duration = durationOf(item)
         var threshold = playThresholdOf(duration)
-        if (!session.counted && duration > 30 && session.seconds >= threshold) {
+        if (!session.counted && (duration > 30 || duration <= 0) && session.seconds >= threshold) {
           session.counted = true
           recordStatsPlay(item)
         }
@@ -2037,14 +2140,34 @@ window.__ModuleLoader__.load({
 
       function restorePlayback(saved, tracks) {
         if (!saved || !Array.isArray(saved.queue) || saved.queue.length === 0) return false
-        if (!Array.isArray(tracks) || tracks.length === 0) return false
         var byPath = {}
-        tracks.forEach(function (track) {
-          byPath[track.path] = track
-        })
+        if (Array.isArray(tracks)) {
+          tracks.forEach(function (track) {
+            byPath[track.path] = track
+          })
+        }
+        var onlineMeta = saved.onlineMeta && typeof saved.onlineMeta === 'object' ? saved.onlineMeta : {}
         var queue = []
         saved.queue.forEach(function (path) {
-          if (byPath[path] !== undefined) queue.push(byPath[path])
+          if (byPath[path] !== undefined) {
+            queue.push(byPath[path])
+            return
+          }
+          var parsed = onlinePathOf(path)
+          if (parsed !== null) {
+            var meta = onlineMeta[path] || {}
+            queue.push(
+              onlineTrackOf({
+                provider: meta.onlineProvider || parsed.provider,
+                id: parsed.id,
+                title: meta.title || parsed.id,
+                artist: meta.artist || '',
+                album: meta.album || '',
+                durationSec: Number(meta.durationSec) || 0,
+                coverUrl: meta.coverUrl || '',
+              }),
+            )
+          }
         })
         if (queue.length === 0) return false
         var wantedPath = saved.queue[saved.index]
@@ -2129,13 +2252,16 @@ window.__ModuleLoader__.load({
           if (item === null) {
             navigator.mediaSession.metadata = null
           } else if (typeof MediaMetadata !== 'undefined') {
+            var artSrc = item.hasCover
+              ? new URL(coverUrl(item.path), window.location.href).href
+              : typeof item.coverUrl === 'string' && item.coverUrl !== ''
+                ? item.coverUrl
+                : ''
             navigator.mediaSession.metadata = new MediaMetadata({
               title: item.title,
               artist: item.artist || '',
               album: item.album || '',
-              artwork: item.hasCover
-                ? [{ src: new URL(coverUrl(item.path), window.location.href).href, sizes: '512x512' }]
-                : [],
+              artwork: artSrc !== '' ? [{ src: artSrc, sizes: '512x512' }] : [],
             })
           }
           if (typeof navigator.mediaSession.setPlaybackState === 'function') {
@@ -2295,6 +2421,13 @@ window.__ModuleLoader__.load({
         objectUrl = null
       }
 
+      function cancelPendingSeek() {
+        if (pendingSeekCleanup !== null) {
+          pendingSeekCleanup()
+          pendingSeekCleanup = null
+        }
+      }
+
       function cancelPendingFetch() {
         if (fetchAbort === null) return
         try {
@@ -2320,6 +2453,7 @@ window.__ModuleLoader__.load({
         // Close the previous listening session before switching tracks.
         flushListening(true)
         flushSessionPosition()
+        cancelPendingSeek()
         var token = (loadToken += 1)
         state = Object.assign({}, state, { index: at, currentTime: 0, duration: 0, buffered: 0 })
         emit()
@@ -2346,7 +2480,11 @@ window.__ModuleLoader__.load({
           fetchAbort = onlineController
           fetch(item.onlineUrl, onlineController === null ? {} : { signal: onlineController.signal })
             .then(function (response) {
-              if (!response.ok) throw new Error('HTTP ' + response.status)
+              if (!response.ok) {
+                var err = new Error('HTTP ' + response.status)
+                err.httpStatus = response.status
+                throw err
+              }
               return response.blob()
             })
             .then(function (blob) {
@@ -2357,6 +2495,11 @@ window.__ModuleLoader__.load({
               objectUrl = URL.createObjectURL(blob)
               audio.src = objectUrl
               audio.load()
+              if (pendingResumeSeconds !== null) {
+                var resumeAt = pendingResumeSeconds
+                pendingResumeSeconds = null
+                api.seek(resumeAt)
+              }
               if (pendingAutoplay) {
                 pendingAutoplay = false
                 audio.play().catch(function () {
@@ -2364,12 +2507,18 @@ window.__ModuleLoader__.load({
                 })
               }
             })
-            .catch(function () {
+            .catch(function (error) {
               if (onlineToken !== loadToken) return
               fetchAbort = null
+              if (error && error.name === 'AbortError') return
               if (audio === null) return
-              // Streaming fallback: playback still starts even if the prefetch
-              // failed (seeking may be less reliable in this rare path).
+              // HTTP 4xx/5xx (e.g. 404 NO_STREAM): fail fast and skip without double-requesting.
+              if (error && typeof error.httpStatus === 'number') {
+                pendingAutoplay = false
+                onError()
+                return
+              }
+              // Blob conversion fallback: stream directly if blob() failed on an ok response.
               audio.src = item.onlineUrl
               audio.load()
               if (pendingAutoplay) {
@@ -2680,6 +2829,21 @@ window.__ModuleLoader__.load({
           if (at === state.index || at === target) return
           api.moveQueue(at, target)
         },
+        /** Insert a track right after the current track (or start playing if idle). */
+        insertNext: function (track) {
+          if (track === null || track === undefined || typeof track.path !== 'string' || track.path === '') return
+          if (state.queue.length === 0 || state.index < 0) {
+            api.playList([track], 0)
+            return
+          }
+          var insertAt = state.index + 1
+          var nextQueue = state.queue.slice()
+          nextQueue.splice(insertAt, 0, track)
+          state = Object.assign({}, state, { queue: nextQueue })
+          randomOrder = randomOrderOf(nextQueue.length)
+          emit()
+          savePlaybackState()
+        },
         play: function () {
           if (!leader) return
           if (state.index < 0) {
@@ -2703,7 +2867,12 @@ window.__ModuleLoader__.load({
         isLeader: function () {
           return leader
         },
+        peekNext: function () {
+          if (state.queue.length === 0) return null
+          return state.queue[nextIndexOf(state.index, state.order, state.queue.length, randomOrder)] || null
+        },
         pause: function () {
+          pendingAutoplay = false
           if (audio) audio.pause()
         },
         toggle: function () {
@@ -2738,17 +2907,22 @@ window.__ModuleLoader__.load({
             } catch (error) {
               return
             }
+            session.lastTime = target
             state = Object.assign({}, state, { currentTime: target })
             emitTime()
           }
 
+          cancelPendingSeek()
           if (el.readyState >= 1) {
             apply()
             return
           }
           var once = function () {
-            el.removeEventListener('loadedmetadata', once)
+            cancelPendingSeek()
             apply()
+          }
+          pendingSeekCleanup = function () {
+            el.removeEventListener('loadedmetadata', once)
           }
           el.addEventListener('loadedmetadata', once)
           try {
@@ -2787,6 +2961,8 @@ window.__ModuleLoader__.load({
         },
         clear: function () {
           loadToken += 1
+          pendingAutoplay = false
+          cancelPendingSeek()
           cancelPendingFetch()
           releaseObjectUrl()
           if (audio) {
@@ -2811,6 +2987,8 @@ window.__ModuleLoader__.load({
         },
         destroy: function () {
           loadToken += 1
+          pendingAutoplay = false
+          cancelPendingSeek()
           cancelPendingFetch()
           releaseObjectUrl()
           if (audio) {
@@ -2912,25 +3090,13 @@ window.__ModuleLoader__.load({
           setTimed(false)
           setText('')
           if (path === '') return
-          var online = onlinePathOf(path)
-          if (online !== null) {
-            loadOnlineLyrics(online)
-              .then(function (next) {
-                if (pathRef.current !== path) return
-                setLines(next)
-                setTimed(next.length > 0)
-                setLyricOffset(0)
-              })
-              .catch(function () {})
-            return
-          }
           var order = Array.isArray(readPrefs().lyricOrder) ? readPrefs().lyricOrder.join(',') : 'embedded,lrc'
-          getJson(API + 'lyrics?path=' + encodeURIComponent(path) + '&order=' + encodeURIComponent(order))
-            .then(function (body) {
+          loadTrackLyricsCached(path, order)
+            .then(function (res) {
               if (pathRef.current !== path) return
-              setLines(Array.isArray(body.lines) ? body.lines : [])
-              setTimed(body.timed === true)
-              setLyricOffset(Number(body.offsetMs) || 0)
+              setLines(res.lines)
+              setTimed(res.timed)
+              setLyricOffset(res.offsetMs)
             })
             .catch(function () {})
         }
@@ -2998,7 +3164,7 @@ window.__ModuleLoader__.load({
       var [lines, setLines] = useState([])
       var [offsetMs, setOffsetMs] = useState(0)
       var [track, setTrack] = useState(null)
-      var [tick, setTick] = useState(0)
+      var [activeIndex, setActiveIndex] = useState(0)
       var pathRef = useRef('')
 
       useEffect(function () {
@@ -3022,23 +3188,14 @@ window.__ModuleLoader__.load({
             setTrack(next)
             setLines([])
             setOffsetMs(0)
+            setActiveIndex(0)
             if (path === '') return
-            var online = onlinePathOf(path)
-            if (online !== null) {
-              loadOnlineLyrics(online)
-                .then(function (list) {
-                  if (pathRef.current !== path) return
-                  setLines(list)
-                })
-                .catch(function () {})
-              return
-            }
             var order = Array.isArray(readPrefs().lyricOrder) ? readPrefs().lyricOrder.join(',') : 'embedded,lrc'
-            getJson(API + 'lyrics?path=' + encodeURIComponent(path) + '&order=' + encodeURIComponent(order))
-              .then(function (body) {
+            loadTrackLyricsCached(path, order)
+              .then(function (res) {
                 if (pathRef.current !== path) return
-                setLines(Array.isArray(body.lines) ? body.lines : [])
-                setOffsetMs(Number(body.offsetMs) || 0)
+                setLines(res.lines)
+                setOffsetMs(res.offsetMs)
               })
               .catch(function () {})
           }
@@ -3051,23 +3208,25 @@ window.__ModuleLoader__.load({
       useEffect(
         function () {
           if (lines.length === 0) return undefined
-          return player.subscribeTime(function () {
-            setTick(function (value) {
-              return value + 1
+          function updateIndex() {
+            var seconds = player.getTime().currentTime - offsetMs / 1000
+            var idx = activeLineAt(lines, seconds)
+            if (idx < 0) idx = 0
+            setActiveIndex(function (prev) {
+              return prev === idx ? prev : idx
             })
-          })
+          }
+          updateIndex()
+          return player.subscribeTime(updateIndex)
         },
-        [lines],
+        [lines, offsetMs],
       )
 
       if (prefs.headerLyrics === false) return null
       if (track === null) return null
       if (lines.length === 0) return null
-      var seconds = player.getTime().currentTime - offsetMs / 1000
-      var index = activeLineAt(lines, seconds)
-      if (index < 0) index = 0
-      var current = lines[index] ? String(lines[index].text || '') : ''
-      var upcoming = lines[index + 1] ? String(lines[index + 1].text || '') : ''
+      var current = lines[activeIndex] ? String(lines[activeIndex].text || '') : ''
+      var upcoming = lines[activeIndex + 1] ? String(lines[activeIndex + 1].text || '') : ''
       if (current === '' && upcoming === '') return null
       return h(
         'button',
@@ -3746,10 +3905,19 @@ window.__ModuleLoader__.load({
           value: position,
           disabled: duration <= 0,
           style: { '--mu-p': progress + '%' },
+          onPointerDown: function (event) {
+            try {
+              if (typeof event.currentTarget.setPointerCapture === 'function') {
+                event.currentTarget.setPointerCapture(event.pointerId)
+              }
+            } catch (e) {}
+          },
           onChange: function (event) {
             setSeeking(Number(event.target.value))
           },
           onPointerUp: commit,
+          onPointerCancel: commit,
+          onBlur: commit,
           onKeyUp: commit,
           onClick: commit,
         }),
@@ -3945,11 +4113,15 @@ window.__ModuleLoader__.load({
       var player = props.player
       var snap = props.snapshot
       var track = snap.index >= 0 && snap.queue[snap.index] ? snap.queue[snap.index] : null
+      var [npCoverViaProxy, setNpCoverViaProxy] = useState(false)
+      var [npCoverFailed, setNpCoverFailed] = useState(false)
 
       /** Prefer the provider's cover URL for online tracks; local tracks use /cover. */
       function trackCoverSrc(item) {
-        if (!item) return ''
-        if (typeof item.coverUrl === 'string' && item.coverUrl !== '') return item.coverUrl
+        if (!item || npCoverFailed) return ''
+        if (typeof item.coverUrl === 'string' && item.coverUrl !== '') {
+          return npCoverViaProxy ? API + 'online/cover?url=' + encodeURIComponent(item.coverUrl) : item.coverUrl
+        }
         return item.hasCover === true ? coverUrl(item.path) : ''
       }
 
@@ -3963,6 +4135,15 @@ window.__ModuleLoader__.load({
       var closeRef = useRef(props.onClose)
       closeRef.current = props.onClose
       var trackPath = track ? track.path : ''
+      var isOnlineTrack = onlinePathOf(trackPath) !== null
+
+      useEffect(
+        function () {
+          setNpCoverViaProxy(false)
+          setNpCoverFailed(false)
+        },
+        [trackPath],
+      )
       var [prefs, setPrefs] = useState(function () {
         return readPrefs()
       })
@@ -3984,10 +4165,11 @@ window.__ModuleLoader__.load({
       }
 
       function writeLyricsToFile() {
-        if (track === null) return
+        if (track === null || isOnlineTrack) return
         setLyricError('')
         postJson(API + 'lyrics/calibrate', { path: track.path, offsetMs: lyricOffset, write: true })
           .then(function () {
+            invalidateLyricCache(track.path)
             var order = Array.isArray(prefs.lyricOrder) ? prefs.lyricOrder.join(',') : 'embedded,lrc'
             return getJson(API + 'lyrics?path=' + encodeURIComponent(track.path) + '&order=' + encodeURIComponent(order))
           })
@@ -4002,15 +4184,17 @@ window.__ModuleLoader__.load({
       }
 
       function openOnlineLyrics() {
+        if (isOnlineTrack) return
         setLyricOnlineOpen(true)
       }
 
       function saveOnlineLyric(lrc) {
-        if (track === null || String(lrc).trim() === '') return
+        if (track === null || isOnlineTrack || String(lrc).trim() === '') return
         setLyricSaving(true)
         setLyricError('')
         postJson(API + 'lyrics/save', { path: track.path, lrc: lrc })
           .then(function () {
+            invalidateLyricCache(track.path)
             setLyricSaving(false)
             setLyricOnlineOpen(false)
             setLyricReload(function (value) {
@@ -4052,29 +4236,13 @@ window.__ModuleLoader__.load({
           setActive(-1)
           if (trackPath === '') return undefined
           var cancelled = false
-          var online = onlinePathOf(trackPath)
-          if (online !== null) {
-            loadOnlineLyrics(online)
-              .then(function (lines) {
-                if (cancelled) return
-                setLyrics(lines)
-                setLyricsTimed(lines.length > 0)
-                setLyricOffset(0)
-              })
-              .catch(function () {
-                if (!cancelled) setLyrics([])
-              })
-            return function () {
-              cancelled = true
-            }
-          }
           var order = Array.isArray(prefs.lyricOrder) ? prefs.lyricOrder.join(',') : 'embedded,lrc'
-          getJson(API + 'lyrics?path=' + encodeURIComponent(trackPath) + '&order=' + encodeURIComponent(order))
-            .then(function (body) {
+          loadTrackLyricsCached(trackPath, order)
+            .then(function (res) {
               if (cancelled) return
-              setLyrics(Array.isArray(body.lines) ? body.lines : [])
-              setLyricsTimed(body.timed === true)
-              setLyricOffset(Number(body.offsetMs) || 0)
+              setLyrics(res.lines)
+              setLyricsTimed(res.timed)
+              setLyricOffset(res.offsetMs)
             })
             .catch(function () {
               if (!cancelled) setLyrics([])
@@ -4208,65 +4376,69 @@ window.__ModuleLoader__.load({
           ? h(
               'div',
               { className: 'mu-np-settings' },
-              h(
-                'div',
-                { className: 'mu-np-setting mu-np-setting-inline' },
-                h('span', null, t('page.onlineLyrics')),
-                h(
-                  'button',
-                  {
-                    type: 'button',
-                    className: 'mu-btn mu-btn-sm',
-                    onClick: openOnlineLyrics,
-                  },
-                  t('page.onlineLyricsAction'),
-                ),
-              ),
-              h(
-                'div',
-                { className: 'mu-np-setting' },
-                h(
-                  'div',
-                  { className: 'mu-np-setting-head' },
-                  h('span', null, t('page.lyricOffset')),
-                  h('span', { className: 'mu-np-setting-value' }, (lyricOffset / 1000).toFixed(1) + ' s'),
-                ),
-                h(
-                  'div',
-                  { className: 'mu-np-offset-actions' },
-                  h(
-                    'button',
-                    {
-                      type: 'button',
-                      className: 'mu-btn mu-btn-ghost mu-btn-sm',
-                      onClick: function () {
-                        applyLyricOffset(-500)
-                      },
-                    },
-                    '−0.5s',
-                  ),
-                  h(
-                    'button',
-                    {
-                      type: 'button',
-                      className: 'mu-btn mu-btn-ghost mu-btn-sm',
-                      onClick: function () {
-                        applyLyricOffset(500)
-                      },
-                    },
-                    '+0.5s',
-                  ),
-                  h(
-                    'button',
-                    { type: 'button', className: 'mu-btn mu-btn-sm', onClick: writeLyricsToFile },
-                    t('page.writeLyrics'),
-                  ),
-                ),
-                h('div', { className: 'mu-np-setting-hint' }, t('page.lyricOffsetHint')),
-                lyricError !== ''
-                  ? h('div', { className: 'mu-np-setting-error' }, lyricError)
-                  : null,
-              ),
+              !isOnlineTrack
+                ? [
+                    h(
+                      'div',
+                      { key: 'online-lyr', className: 'mu-np-setting mu-np-setting-inline' },
+                      h('span', null, t('page.onlineLyrics')),
+                      h(
+                        'button',
+                        {
+                          type: 'button',
+                          className: 'mu-btn mu-btn-sm',
+                          onClick: openOnlineLyrics,
+                        },
+                        t('page.onlineLyricsAction'),
+                      ),
+                    ),
+                    h(
+                      'div',
+                      { key: 'offset', className: 'mu-np-setting' },
+                      h(
+                        'div',
+                        { className: 'mu-np-setting-head' },
+                        h('span', null, t('page.lyricOffset')),
+                        h('span', { className: 'mu-np-setting-value' }, (lyricOffset / 1000).toFixed(1) + ' s'),
+                      ),
+                      h(
+                        'div',
+                        { className: 'mu-np-offset-actions' },
+                        h(
+                          'button',
+                          {
+                            type: 'button',
+                            className: 'mu-btn mu-btn-ghost mu-btn-sm',
+                            onClick: function () {
+                              applyLyricOffset(-500)
+                            },
+                          },
+                          '−0.5s',
+                        ),
+                        h(
+                          'button',
+                          {
+                            type: 'button',
+                            className: 'mu-btn mu-btn-ghost mu-btn-sm',
+                            onClick: function () {
+                              applyLyricOffset(500)
+                            },
+                          },
+                          '+0.5s',
+                        ),
+                        h(
+                          'button',
+                          { type: 'button', className: 'mu-btn mu-btn-sm', onClick: writeLyricsToFile },
+                          t('page.writeLyrics'),
+                        ),
+                      ),
+                      h('div', { className: 'mu-np-setting-hint' }, t('page.lyricOffsetHint')),
+                      lyricError !== ''
+                        ? h('div', { className: 'mu-np-setting-error' }, lyricError)
+                        : null,
+                    ),
+                  ]
+                : null,
               h(
                 'div',
                 { className: 'mu-np-setting' },
@@ -4394,8 +4566,12 @@ window.__ModuleLoader__.load({
                         src: trackCoverSrc(track),
                         alt: '',
                         draggable: 'false',
-                        onError: function (event) {
-                          event.target.style.display = 'none'
+                        onError: function () {
+                          if (track && typeof track.coverUrl === 'string' && track.coverUrl !== '' && !npCoverViaProxy) {
+                            setNpCoverViaProxy(true)
+                          } else {
+                            setNpCoverFailed(true)
+                          }
                         },
                       })
                     : icon('note', 96),
@@ -4551,7 +4727,7 @@ window.__ModuleLoader__.load({
               'div',
               { className: 'mu-np-vol' },
               track && track.sampleRate ? h('span', { className: 'mu-quality' }, fmtKhz(track.sampleRate)) : null,
-              track
+              track && !isOnlineTrack
                 ? h(
                     'button',
                     {
@@ -4619,7 +4795,16 @@ window.__ModuleLoader__.load({
           if (ref.current !== null) ref.current.scrollTop = 0
           setScrollTop(0)
         },
-        [items.length, props.resetKey],
+        [props.resetKey],
+      )
+      useEffect(
+        function () {
+          if (items.length === 0) {
+            if (ref.current !== null) ref.current.scrollTop = 0
+            setScrollTop(0)
+          }
+        },
+        [items.length],
       )
       if (items.length === 0) {
         return h(
@@ -4902,7 +5087,7 @@ window.__ModuleLoader__.load({
       var [sortBy, setSortBy] = useState('seconds')
       var [loading, setLoading] = useState(true)
       var [error, setError] = useState(null)
-      var [rows, setRows] = useState([])
+      var [rawRows, setRawRows] = useState([])
       var [reload, setReload] = useState(0)
 
       useEffect(
@@ -4917,19 +5102,14 @@ window.__ModuleLoader__.load({
               var list = []
               Object.keys(map).forEach(function (path) {
                 var stat = map[path]
-                var track = props.trackByPath[path] || null
                 var seconds = Number(stat.playSeconds) || 0
                 var plays = Number(stat.plays) || 0
                 if (seconds <= 0 && plays <= 0) return
                 list.push({
                   path: path,
-                  track: track,
-                  title: track ? track.title : basenameOf(path),
-                  artist: track ? track.artist || '' : '',
                   seconds: seconds,
                   plays: plays,
                   lastPlayedAt: Number(stat.lastPlayedAt) || 0,
-                  missing: track === null,
                   online: false,
                 })
               })
@@ -4962,7 +5142,7 @@ window.__ModuleLoader__.load({
                   provider: stat.provider,
                 })
               })
-              setRows(list)
+              setRawRows(list)
               setLoading(false)
             })
             .catch(function (cause) {
@@ -4975,6 +5155,28 @@ window.__ModuleLoader__.load({
           }
         },
         [range, reload],
+      )
+
+      var rows = useMemo(
+        function () {
+          var byPath = props.trackByPath || {}
+          return rawRows.map(function (row) {
+            if (row.online) return row
+            var track = byPath[row.path] || null
+            return {
+              path: row.path,
+              track: track,
+              title: track ? track.title : basenameOf(row.path),
+              artist: track ? track.artist || '' : '',
+              seconds: row.seconds,
+              plays: row.plays,
+              lastPlayedAt: row.lastPlayedAt,
+              missing: track === null,
+              online: false,
+            }
+          })
+        },
+        [rawRows, props.trackByPath],
       )
 
       var sorted = useMemo(
@@ -5062,24 +5264,26 @@ window.__ModuleLoader__.load({
               )
             }),
           ),
-          h(
-            'div',
-            { className: 'mu-stats-group' },
-            sorts.map(function (entry) {
-              return h(
-                'button',
-                {
-                  key: entry[0],
-                  type: 'button',
-                  className: 'mu-stats-chip' + (sortBy === entry[0] ? ' is-on' : ''),
-                  onClick: function () {
-                    setSortBy(entry[0])
-                  },
-                },
-                entry[1],
+          mode !== 'recent'
+            ? h(
+                'div',
+                { className: 'mu-stats-group' },
+                sorts.map(function (entry) {
+                  return h(
+                    'button',
+                    {
+                      key: entry[0],
+                      type: 'button',
+                      className: 'mu-stats-chip' + (sortBy === entry[0] ? ' is-on' : ''),
+                      onClick: function () {
+                        setSortBy(entry[0])
+                      },
+                    },
+                    entry[1],
+                  )
+                }),
               )
-            }),
-          ),
+            : null,
         ),
         h(
           'div',
@@ -5261,6 +5465,7 @@ window.__ModuleLoader__.load({
           setQueueOpen(queueOverlaySnapshot())
         })
       }, [])
+      var [ctxMenu, setCtxMenu] = useState(null)
       useEffect(
         function () {
           if (ctxMenu === null) return undefined
@@ -5274,7 +5479,6 @@ window.__ModuleLoader__.load({
         },
         [ctxMenu],
       )
-      var [ctxMenu, setCtxMenu] = useState(null)
       var [addToOpen, setAddToOpen] = useState(false)
       var [infoPath, setInfoPath] = useState(null)
       var [dupOpen, setDupOpen] = useState(false)
@@ -5304,9 +5508,9 @@ window.__ModuleLoader__.load({
       var [tagCoverPreview, setTagCoverPreview] = useState(null)
       var [matchField, setMatchField] = useState(null)
       var [onlineOpen, setOnlineOpen] = useState(false)
-      var [onlineLoading, setOnlineLoading] = useState(false)
-      var [onlineResults, setOnlineResults] = useState([])
-      var [onlineSources, setOnlineSources] = useState([])
+      var [tagMatchLoading, setTagMatchLoading] = useState(false)
+      var [tagMatchResults, setTagMatchResults] = useState([])
+      var [tagMatchSources, setTagMatchSources] = useState([])
       var TAG_BASIC_ROWS = [
         ['title', 'page.metaTitle'],
         ['artist', 'page.artist'],
@@ -5386,6 +5590,7 @@ window.__ModuleLoader__.load({
       var [onlineError, setOnlineError] = useState('')
       var [onlinePlaylists, setOnlinePlaylists] = useState([])
       var [onlinePlaylistsFor, setOnlinePlaylistsFor] = useState('')
+      var [onlineStripLoading, setOnlineStripLoading] = useState(false)
       var [onlinePlaylistLoading, setOnlinePlaylistLoading] = useState(false)
       var [onlinePlaylistError, setOnlinePlaylistError] = useState('')
       var [onlineCurrentPlaylist, setOnlineCurrentPlaylist] = useState(null)
@@ -5397,7 +5602,10 @@ window.__ModuleLoader__.load({
       var likesPlaylist = useMemo(
         function () {
           for (var i = 0; i < onlinePlaylists.length; i += 1) {
-            if (onlinePlaylists[i] && onlinePlaylists[i].isLike === true) return onlinePlaylists[i]
+            var item = onlinePlaylists[i]
+            if (!item) continue
+            if (item.isLike === true) return item
+            if (item.isDefault === true && String(item.name || '').indexOf('喜欢') >= 0) return item
           }
           return null
         },
@@ -5405,12 +5613,16 @@ window.__ModuleLoader__.load({
       )
       var [levelFilter, setLevelFilter] = useState(0)
       var primedRef = useRef({})
+      var playlistDetailCacheRef = useRef({})
       var [onlineHistory, setOnlineHistory] = useState(readOnlineHistory)
       var [onlineCached, setOnlineCached] = useState({})
       var [onlineCacheProgress, setOnlineCacheProgress] = useState(null)
       var [clearingUnplayable, setClearingUnplayable] = useState(false)
       var [onlineContext, setOnlineContext] = useState(null)
       var onlineSeq = useRef(0)
+      var playlistStripSeq = useRef(0)
+      var playlistDetailSeq = useRef(0)
+      var searchSeq = useRef(0)
       var [playlists, setPlaylists] = useState([])
       var [favorites, setFavorites] = useState([])
       var [playlistId, setPlaylistId] = useState(null)
@@ -5516,13 +5728,6 @@ window.__ModuleLoader__.load({
           if (saveTimer.current !== null) clearTimeout(saveTimer.current)
         }
       }, [])
-
-      function pickFolder() {
-        var input = pickerRef.current
-        if (input === null) return
-        input.value = ''
-        input.click()
-      }
 
       // In-plugin folder browser: browser file APIs cannot hand us absolute
       // paths in this Electron build, so the host lists directories instead.
@@ -5920,11 +6125,11 @@ window.__ModuleLoader__.load({
         function () {
           if (view !== 'online') return
           if (onlineProvider === '') return
-          if (onlinePlaylistLoading) return
+          if (onlineStripLoading) return
           if (onlinePlaylistsFor === onlineProvider) return
           loadOnlinePlaylistsOnly(onlineProvider)
         },
-        [view, onlineProvider, onlinePlaylistLoading, onlinePlaylistsFor],
+        [view, onlineProvider, onlineStripLoading, onlinePlaylistsFor],
       )
 
       // Track cache progress while an online track is being downloaded.
@@ -6102,6 +6307,8 @@ window.__ModuleLoader__.load({
       function clearOnlineCache() {
         requestJson('POST', API + 'online/cache', {})
           .then(function () {
+            setOnlineCached({})
+            setCacheSongs([])
             showToast(t('online.cacheCleared'))
             loadOnlineCache()
           })
@@ -6149,7 +6356,7 @@ window.__ModuleLoader__.load({
                 stopOnlineLoginPolling()
                 showToast(t('online.loginSuccess'))
                 loadOnlineProviders()
-                if (view === 'online') loadOnlinePlaylistsOnly(provider)
+                if (view === 'online' && onlineProvider === provider) loadOnlinePlaylistsOnly(provider)
                 window.setTimeout(function () {
                   setOnlineLoginDialog(null)
                 }, 800)
@@ -6215,27 +6422,29 @@ window.__ModuleLoader__.load({
       function searchOnline() {
         var query = onlineQuery.trim()
         if (query === '') return
-        var seq = onlineSeq.current + 1
-        onlineSeq.current = seq
+        var seq = searchSeq.current + 1
+        searchSeq.current = seq
+        var tabEpoch = onlineSeq.current
+        var providerSnapshot = onlineProvider
         setOnlineLoading(true)
         setOnlineError('')
         setOnlineResults([])
         getJson(
           API +
             'online/search?provider=' +
-            encodeURIComponent(onlineProvider) +
+            encodeURIComponent(providerSnapshot) +
             '&q=' +
             encodeURIComponent(query),
         )
           .then(function (body) {
-            if (onlineSeq.current !== seq) return
+            if (searchSeq.current !== seq || onlineSeq.current !== tabEpoch) return
             var results = Array.isArray(body.results) ? body.results : []
             setOnlineResults(results)
             setOnlineLoading(false)
-            refreshCachedFlags(onlineProvider, results)
+            refreshCachedFlags(providerSnapshot, results)
           })
           .catch(function (error) {
-            if (onlineSeq.current !== seq) return
+            if (searchSeq.current !== seq || onlineSeq.current !== tabEpoch) return
             setOnlineError(onlineErrorMessage(error))
             setOnlineLoading(false)
           })
@@ -6429,93 +6638,134 @@ window.__ModuleLoader__.load({
             ? providerOverride
             : onlineProvider
         if (provider === '') return
-        var seq = onlineSeq.current + 1
-        onlineSeq.current = seq
-        setOnlinePlaylistLoading(true)
+        var seq = playlistStripSeq.current + 1
+        playlistStripSeq.current = seq
+        var tabEpoch = onlineSeq.current
+        setOnlineStripLoading(true)
         setOnlinePlaylistsFor(provider)
         getJson(API + 'online/my-playlists?provider=' + encodeURIComponent(provider))
           .then(function (body) {
-            if (onlineSeq.current !== seq) return
+            if (playlistStripSeq.current !== seq || onlineSeq.current !== tabEpoch) return
             var list = Array.isArray(body.playlists) ? body.playlists : []
             setOnlinePlaylists(list)
-            setOnlinePlaylistLoading(false)
+            setOnlineStripLoading(false)
             if (list.length > 0) writePlaylistsCache(provider, list)
           })
           .catch(function () {
-            if (onlineSeq.current !== seq) return
+            if (playlistStripSeq.current !== seq || onlineSeq.current !== tabEpoch) return
             // 失败也记下「试过这个来源」，避免 effect 立刻无限重试；切换来源会再触发。
-            setOnlinePlaylistLoading(false)
+            setOnlineStripLoading(false)
           })
       }
 
       /** 发现内容（每日推荐 / 听歌历史）：复用歌单内容区，排序/爱心/播放全部照常可用。 */
-      function openDiscover(kind) {
-        if (onlineProvider === '') return
+      function openDiscover(kind, options) {
+        var providerSnapshot = onlineProvider || (source !== 'local' ? source : '')
+        if (providerSnapshot === '') return
         setOnlineResults([])
         setOnlinePlaylistError('')
-        var seq = onlineSeq.current + 1
-        onlineSeq.current = seq
-        setOnlinePlaylistLoading(true)
+        var seq = playlistDetailSeq.current + 1
+        playlistDetailSeq.current = seq
+        var tabEpoch = onlineSeq.current
+        var cacheKey = providerSnapshot + ':@' + kind
+        var cachedDetail = options && options.force ? null : playlistDetailCacheRef.current[cacheKey] || null
+        // 立刻切换当前激活视图并进入加载态，避免在「最近播放」等页面点击时毫无视觉反馈。
+        setOnlineCurrentPlaylist({
+          id: '@' + kind,
+          provider: providerSnapshot,
+          name: (cachedDetail && cachedDetail.name) || (kind === 'history' ? t('online.history') : t('online.daily')),
+          cover: (cachedDetail && cachedDetail.cover) || '',
+          songs: cachedDetail ? cachedDetail.songs : [],
+        })
+        setOnlinePlaylistLoading(cachedDetail === null)
         setLevelFilter(0)
         setOnlineSort(kind === 'history' ? 'addedDesc' : 'default')
         getJson(
           API +
             'online/discover?provider=' +
-            encodeURIComponent(onlineProvider) +
+            encodeURIComponent(providerSnapshot) +
             '&kind=' +
             encodeURIComponent(kind),
         )
           .then(function (body) {
-            if (onlineSeq.current !== seq) return
+            if (playlistDetailSeq.current !== seq || onlineSeq.current !== tabEpoch) return
             var songs = Array.isArray(body.songs) ? body.songs : []
-            setOnlineCurrentPlaylist({
+            var detail = {
               id: '@' + kind,
+              provider: providerSnapshot,
               name: body.name || kind,
               cover: body.cover || '',
               songs: songs,
-            })
+            }
+            playlistDetailCacheRef.current[cacheKey] = detail
+            setOnlineCurrentPlaylist(detail)
             setOnlinePlaylistLoading(false)
-            refreshCachedFlags(onlineProvider, songs)
+            refreshCachedFlags(providerSnapshot, songs)
           })
           .catch(function (error) {
-            if (onlineSeq.current !== seq) return
-            setOnlinePlaylistError(onlineErrorMessage(error))
+            if (playlistDetailSeq.current !== seq || onlineSeq.current !== tabEpoch) return
+            var msg = onlineErrorMessage(error)
+            setOnlinePlaylistError(msg)
             setOnlinePlaylistLoading(false)
+            showToast(msg)
           })
       }
 
-      function openOnlinePlaylist(playlist) {
+      function openOnlinePlaylist(playlist, options) {
+        if (!playlist || playlist.id === undefined || playlist.id === null || String(playlist.id) === '') return
+        var providerSnapshot =
+          typeof playlist.provider === 'string' && playlist.provider !== ''
+            ? playlist.provider
+            : onlineProvider || (source !== 'local' ? source : '')
+        if (providerSnapshot === '') return
         setOnlineResults([])
-        setOnlineSort('default')
-        var seq = onlineSeq.current + 1
-        onlineSeq.current = seq
-        setOnlinePlaylistLoading(true)
+        setLevelFilter(0)
         setOnlinePlaylistError('')
+        var seq = playlistDetailSeq.current + 1
+        playlistDetailSeq.current = seq
+        var tabEpoch = onlineSeq.current
+        var cacheKey = providerSnapshot + ':' + String(playlist.id)
+        var cachedDetail = options && options.force ? null : playlistDetailCacheRef.current[cacheKey] || null
+        setOnlineSort(cachedDetail && onlineHasAddedAt(cachedDetail.songs) ? 'addedDesc' : 'default')
+        // 立刻高亮所选歌单并更新当前歌单对象，防止请求未返回前 listLoading 为 false 导致“点击没反应”。
+        setOnlineCurrentPlaylist({
+          id: playlist.id,
+          provider: providerSnapshot,
+          name: playlist.name || (cachedDetail && cachedDetail.name) || '',
+          cover: playlist.cover || (cachedDetail && cachedDetail.cover) || '',
+          songs: cachedDetail ? cachedDetail.songs : [],
+        })
+        setOnlinePlaylistLoading(cachedDetail === null)
         getJson(
           API +
             'online/playlist-songs?provider=' +
-            encodeURIComponent(onlineProvider) +
+            encodeURIComponent(providerSnapshot) +
             '&id=' +
             encodeURIComponent(playlist.id),
         )
           .then(function (body) {
-            if (onlineSeq.current !== seq) return
+            if (playlistDetailSeq.current !== seq || onlineSeq.current !== tabEpoch) return
             var songs = Array.isArray(body.songs) ? body.songs : []
             // 云端歌单（含「我喜欢」）返回的是收藏时间升序，默认切成最新在前。
             if (onlineHasAddedAt(songs)) setOnlineSort('addedDesc')
-            setOnlineCurrentPlaylist({
+            var detail = {
               id: playlist.id,
-              name: body.name || playlist.name,
-              cover: body.cover || playlist.cover,
+              provider: providerSnapshot,
+              name: body.name || playlist.name || '',
+              cover: body.cover || playlist.cover || '',
               songs: songs,
-            })
+            }
+            playlistDetailCacheRef.current[cacheKey] = detail
+            setOnlineCurrentPlaylist(detail)
             setOnlinePlaylistLoading(false)
-            refreshCachedFlags(onlineProvider, songs)
+            refreshCachedFlags(providerSnapshot, songs)
           })
           .catch(function (error) {
-            if (onlineSeq.current !== seq) return
-            setOnlinePlaylistError(onlineErrorMessage(error))
+            if (playlistDetailSeq.current !== seq || onlineSeq.current !== tabEpoch) return
+            var msg = onlineErrorMessage(error)
+            setOnlinePlaylistError(msg)
             setOnlinePlaylistLoading(false)
+            showToast(msg)
           })
       }
 
@@ -6759,6 +7009,8 @@ window.__ModuleLoader__.load({
                 title: t('online.recent'),
                 onClick: function () {
                   setOnlineCurrentPlaylist(null)
+                  setOnlinePlaylistError('')
+                  setOnlinePlaylistLoading(false)
                   setOnlineResults([])
                 },
               },
@@ -6855,6 +7107,9 @@ window.__ModuleLoader__.load({
           ),
           onlineError !== '' ? h('div', { className: 'mu-online-error' }, onlineError) : null,
           onlinePlaylists.length > 0 || current !== null ? renderPlaylistStrip() : null,
+          !showingSearch && current !== null && onlinePlaylistError !== '' && list.length > 0
+            ? h('div', { className: 'mu-online-error' }, onlinePlaylistError)
+            : null,
           h(
             'div',
             { className: 'mu-online-head' },
@@ -6911,6 +7166,7 @@ window.__ModuleLoader__.load({
                       className: 'mu-btn mu-btn-ghost mu-btn-sm',
                       onClick: function () {
                         setOnlineCurrentPlaylist(null)
+                        setOnlinePlaylistError('')
                         setOnlineSort('default')
                         setLevelFilter(0)
                       },
@@ -7022,12 +7278,19 @@ window.__ModuleLoader__.load({
                   { className: 'mu-state' },
                   h(
                     'div',
-                    { className: 'mu-state-sub' },
+                    {
+                      className:
+                        !showingSearch && current !== null && onlinePlaylistError !== ''
+                          ? 'mu-online-error'
+                          : 'mu-state-sub',
+                    },
                     levelFilter > 0
                       ? t('online.levelEmpty', { n: levelFilter })
                       : showingSearch
                         ? t('online.emptyResults')
-                        : t('online.hint'),
+                        : current !== null && onlinePlaylistError !== ''
+                          ? onlinePlaylistError
+                          : t('online.hint'),
                   ),
                   levelFilter > 0
                     ? h(
@@ -7041,7 +7304,21 @@ window.__ModuleLoader__.load({
                         },
                         t('online.levelClear'),
                       )
-                    : null,
+                    : !showingSearch && current !== null && onlinePlaylistError !== ''
+                      ? h(
+                          'button',
+                          {
+                            type: 'button',
+                            className: 'mu-btn mu-btn-sm',
+                            onClick: function () {
+                              if (current.id === '@daily') openDiscover('daily', { force: true })
+                              else if (current.id === '@history') openDiscover('history', { force: true })
+                              else openOnlinePlaylist(current, { force: true })
+                            },
+                          },
+                          t('online.refresh'),
+                        )
+                      : null,
                 )
               : h(VirtualList, {
                   className: 'mu-list',
@@ -7059,11 +7336,14 @@ window.__ModuleLoader__.load({
                     return renderOnlineSong(
                       item,
                       list,
-                      showingSearch
-                        ? undefined
-                        : function (result, x, y) {
-                            setOnlineContext({ item: result, x: x, y: y })
-                          },
+                      function (result, x, y) {
+                        setOnlineContext({
+                          item: result,
+                          x: x,
+                          y: y,
+                          canRemove: !showingSearch && current === null,
+                        })
+                      },
                     )
                   },
                 }),
@@ -7277,26 +7557,26 @@ window.__ModuleLoader__.load({
       }
 
       function searchOnlineForTags() {
-        if (tagForm === null || onlineLoading) return
+        if (tagForm === null || tagMatchLoading) return
         var title = String(tagForm.title || '').trim()
         // Untagged downloads often carry the song name only in the file name.
         if (title === '' && tagEditPath !== null) title = stemOf(tagEditPath)
         setOnlineOpen(true)
-        setOnlineLoading(true)
-        setOnlineResults([])
-        setOnlineSources([])
+        setTagMatchLoading(true)
+        setTagMatchResults([])
+        setTagMatchSources([])
         requestJson('POST', API + 'online-search', {
           title: title,
           artist: tagForm.artist || '',
           album: tagForm.album || '',
         })
           .then(function (body) {
-            setOnlineResults(Array.isArray(body.results) ? body.results : [])
-            setOnlineSources(Array.isArray(body.sources) ? body.sources : [])
-            setOnlineLoading(false)
+            setTagMatchResults(Array.isArray(body.results) ? body.results : [])
+            setTagMatchSources(Array.isArray(body.sources) ? body.sources : [])
+            setTagMatchLoading(false)
           })
           .catch(function (error) {
-            setOnlineLoading(false)
+            setTagMatchLoading(false)
             showToast(String((error && error.message) || error))
           })
       }
@@ -8166,9 +8446,12 @@ window.__ModuleLoader__.load({
       // ── 下一首预取：让宿主先把队列里的下一首缓存下来，切歌即响 ──
       useEffect(
         function () {
-          // 只在真的在播时预取：暂停/空队列别白耗流量。
+          // 只在真的在播时预取：暂停/空队列别白耗流量；随机模式也要跟着 randomOrder 走。
           if (snap.playing !== true) return
-          var next = snap.queue[snap.index + 1]
+          var next =
+            typeof player.peekNext === 'function'
+              ? player.peekNext()
+              : snap.queue[snap.index + 1]
           if (!next || typeof next.onlineProvider !== 'string' || next.onlineProvider === '') return
           var match = /^online:([^:]+):(.+)$/.exec(String(next.path || ''))
           if (match === null) return
@@ -8177,7 +8460,7 @@ window.__ModuleLoader__.load({
           primedRef.current[cacheKey] = true
           requestJson('POST', API + 'online/prime', { provider: match[1], id: match[2] }).catch(function () {})
         },
-        [snap.index, snap.queue.length],
+        [snap.playing, snap.index, snap.queue.length, snap.order, snap.loop],
       )
 
       // ── 快捷键：仅当鼠标在面板内（或焦点在面板内）时生效，不抢聊天输入 ──
@@ -8201,7 +8484,14 @@ window.__ModuleLoader__.load({
             }
             if (event.key === 'ArrowRight') {
               event.preventDefault()
-              player.seek(Math.min(Number(now.duration) || 0, (Number(now.currentTime) || 0) + step))
+              var limit =
+                Number(now.duration) > 0
+                  ? Number(now.duration)
+                  : current !== null && current.durationSec > 0
+                    ? Number(current.durationSec)
+                    : 0
+              var targetSec = (Number(now.currentTime) || 0) + step
+              player.seek(limit > 0 ? Math.min(limit, targetSec) : targetSec)
               return
             }
             if (event.key === 'ArrowLeft') {
@@ -8218,7 +8508,7 @@ window.__ModuleLoader__.load({
               return
             }
             if (event.key === 'f' || event.key === 'F') {
-              if (current !== null) toggleFavorite(current)
+              if (current !== null && onlinePathOf(current.path) === null) toggleFavorite(current)
               return
             }
             if (event.key === '/') {
@@ -8239,7 +8529,7 @@ window.__ModuleLoader__.load({
             window.removeEventListener('keydown', onPanelKey)
           }
         },
-        [panelHot, current === null ? '' : current.path],
+        [panelHot, view, current === null ? '' : current.path],
       )
 
       return h(
@@ -8335,7 +8625,9 @@ window.__ModuleLoader__.load({
                   icon('edit', 14),
                 )
               : null,
-            h('span', { className: 'mu-count' }, loading ? '…' : String(visible.length)),
+            view === 'online'
+              ? null
+              : h('span', { className: 'mu-count' }, loading ? '…' : String(visible.length)),
           ),
           h(
             'div',
@@ -8378,12 +8670,17 @@ window.__ModuleLoader__.load({
                 className: 'mu-icon-btn',
                 title: t('page.refresh'),
                 onClick: function () {
-                  // 在线页刷新在线数据（歌单条 / 当前搜索结果），本地页才重扫曲库——
-                  // 原来无论在哪一页都只重扫本地，在线页点了没反应。
+                  // 在线页刷新在线数据（歌单条 / 当前搜索结果 / 已打开歌单或发现页），本地页才重扫曲库。
                   if (view === 'online') {
                     setOnlinePlaylistsFor('')
                     loadOnlinePlaylistsOnly(onlineProvider)
-                    if (onlineResults.length > 0) searchOnline()
+                    if (onlineResults.length > 0) {
+                      searchOnline()
+                    } else if (onlineCurrentPlaylist !== null) {
+                      if (onlineCurrentPlaylist.id === '@daily') openDiscover('daily', { force: true })
+                      else if (onlineCurrentPlaylist.id === '@history') openDiscover('history', { force: true })
+                      else openOnlinePlaylist(onlineCurrentPlaylist, { force: true })
+                    }
                     return
                   }
                   load(true)
@@ -8529,6 +8826,9 @@ window.__ModuleLoader__.load({
                   // Invalidate in-flight searches so an old response cannot
                   // repaint the panel (or the cached flags) with stale data.
                   onlineSeq.current += 1
+                  playlistDetailCacheRef.current = {}
+                  setOnlineStripLoading(false)
+                  setOnlinePlaylistLoading(false)
                   setOnlineResults([])
                   setOnlineError('')
                   setOnlinePlaylists([])
@@ -8887,6 +9187,16 @@ window.__ModuleLoader__.load({
                         'div',
                         { className: 'mu-prefs-body' },
                         h('p', { className: 'mu-prefs-hint' }, t('online.settingsHint')),
+                        settingChoice(
+                          t('online.quality'),
+                          onlineQuality,
+                          [
+                            { value: 'standard', label: t('online.qualityStandard') },
+                            { value: 'high', label: t('online.qualityHigh') },
+                            { value: 'lossless', label: t('online.qualityLossless') },
+                          ],
+                          saveOnlineQuality,
+                        ),
                         h(
                           'div',
                           { className: 'mu-prefs-row' },
@@ -9127,20 +9437,7 @@ window.__ModuleLoader__.load({
                           )
                         : null,
                     )
-                  : h(
-                      'div',
-                      { className: 'mu-prefs-body' },
-                      settingToggle(t('settings.resumeOnStart'), prefsUi.resumeOnStart, function (value) {
-                        updatePref('resumeOnStart', value)
-                      }),
-                      settingToggle(t('settings.autoResume'), prefsUi.autoResume, function (value) {
-                        updatePref('autoResume', value)
-                      }),
-                      settingToggle(t('settings.rememberPerTrack'), prefsUi.rememberPerTrack, function (value) {
-                        updatePref('rememberPerTrack', value)
-                      }),
-                      h('p', { className: 'mu-prefs-hint' }, t('settings.playbackHint')),
-                    ),
+                  : null,
             )
           : null,
 
@@ -9402,7 +9699,7 @@ window.__ModuleLoader__.load({
                   className: 'mu-context-menu',
                   style: {
                     left: Math.min(onlineContext.x, Math.max(8, window.innerWidth - 190)) + 'px',
-                    top: Math.min(onlineContext.y, Math.max(8, window.innerHeight - 80)) + 'px',
+                    top: Math.min(onlineContext.y, Math.max(8, window.innerHeight - 130)) + 'px',
                   },
                 },
                 h(
@@ -9411,12 +9708,40 @@ window.__ModuleLoader__.load({
                     type: 'button',
                     className: 'mu-context-item',
                     onClick: function () {
-                      removeHistoryItem(onlineContext.item)
+                      player.insertNext(onlineTrackOf(onlineContext.item))
+                      showToast(t('online.playNext'))
                       setOnlineContext(null)
                     },
                   },
-                  t('online.removeFromHistory'),
+                  t('online.playNext'),
                 ),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'mu-context-item',
+                    onClick: function () {
+                      player.enqueue(onlineTrackOf(onlineContext.item))
+                      showToast(t('page.addedToPlaylist'))
+                      setOnlineContext(null)
+                    },
+                  },
+                  t('page.addToPlaylist'),
+                ),
+                onlineContext.canRemove === true
+                  ? h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'mu-context-item',
+                        onClick: function () {
+                          removeHistoryItem(onlineContext.item)
+                          setOnlineContext(null)
+                        },
+                      },
+                      t('online.removeFromHistory'),
+                    )
+                  : null,
               ),
             )
           : null,
@@ -10285,7 +10610,7 @@ window.__ModuleLoader__.load({
               'div',
               { className: 'mu-bar-right' },
               current && current.sampleRate ? h('span', { className: 'mu-quality' }, fmtKhz(current.sampleRate)) : null,
-              current
+              current !== null && onlinePathOf(current.path) === null
                 ? h(
                     'button',
                     {
@@ -10733,7 +11058,7 @@ window.__ModuleLoader__.load({
                       {
                         type: 'button',
                         className: 'mu-chip',
-                        disabled: tagForm === null || onlineLoading,
+                        disabled: tagForm === null || tagMatchLoading,
                         onClick: function () {
                           setMatchField(null)
                           searchOnlineForTags()
@@ -10984,9 +11309,9 @@ window.__ModuleLoader__.load({
                     h(
                       'span',
                       { className: 'mu-match-count' },
-                      onlineLoading
+                      tagMatchLoading
                         ? t('page.onlineLoading')
-                        : String(onlineResults.length) + ' ' + t('page.results'),
+                        : String(tagMatchResults.length) + ' ' + t('page.results'),
                     ),
                     h(
                       'button',
@@ -11004,11 +11329,11 @@ window.__ModuleLoader__.load({
                 h(
                   'div',
                   { className: 'mu-match-list' },
-                  onlineLoading
+                  tagMatchLoading
                     ? h('div', { className: 'mu-match-empty' }, t('page.onlineLoading'))
-                    : onlineResults.length === 0
+                    : tagMatchResults.length === 0
                       ? h('div', { className: 'mu-match-empty' }, t('page.onlineEmpty'))
-                      : onlineResults.map(function (item, index) {
+                      : tagMatchResults.map(function (item, index) {
                           return h(MatchItem, {
                             key: (item.source || 'x') + ':' + (item.id || index),
                             item: item,
@@ -11024,9 +11349,9 @@ window.__ModuleLoader__.load({
                   h(
                     'div',
                     { className: 'mu-tag-online-sources' },
-                    onlineSources.length === 0
+                    tagMatchSources.length === 0
                       ? h('span', null, t('page.onlineHint'))
-                      : onlineSources.map(function (source) {
+                      : tagMatchSources.map(function (source) {
                           return h(
                             'span',
                             { key: source.source },
@@ -11313,7 +11638,6 @@ window.__ModuleLoader__.load({
       '.mu-tab-add{width:30px;padding:0;display:inline-flex;align-items:center;justify-content:center;border:.5px solid var(--dsw-alias-border-l3,rgba(255,255,255,.12))}',
       '.mu-tab-add:hover{border-color:var(--dsw-alias-border-l4,rgba(255,255,255,.2))}',
       '.mu-list.is-stats{padding-top:4px}',
-      '.mu-stats{display:flex;flex-direction:column;gap:12px;padding:2px 0 10px}',
       '.mu-stats{display:flex;flex-direction:column;gap:12px;padding:2px 0 16px}',
       '.mu-stats-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}',
       '.mu-stats-group{display:flex;align-items:center;gap:2px;padding:3px;border-radius:10px;border:.5px solid var(--dsw-alias-border-l1,rgba(255,255,255,.06));background:var(--dsw-alias-bg-layer-2,rgba(255,255,255,.04))}',
@@ -11844,7 +12168,6 @@ window.__ModuleLoader__.load({
       '.mu-np .mu-icon-btn.is-on{color:var(--dsw-alias-state-error-primary,#e5484d)}',
       '.mu-np-vol{display:flex;align-items:center;gap:8px;justify-self:end}',
       '.mu-play-btn-lg{width:48px;height:48px}',
-      '.mu-np-vol{display:flex;align-items:center;gap:8px;justify-self:end}',
       '.mu-icon-btn:focus-visible,.mu-btn:focus-visible,.mu-chip:focus-visible,.mu-play-btn:focus-visible,.mu-row-play:focus-visible,.mu-check:focus-visible,.mu-menu-item:focus-visible,.mu-search input:focus-visible,.mu-seek:focus-visible{outline:2px solid var(--dsw-alias-brand-primary,#f4f4f5);outline-offset:2px}',
     ].join('\n')
 
