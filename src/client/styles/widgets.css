@@ -1,0 +1,143 @@
+/* DSH Sonic Space v2 — DSH Shell Widgets (Header Pill, Nav Badge, Composer, Plugin Config) */
+
+/* ── Sidebar Nav Icon + Pulse Dot (Strictly Slot-Scoped, Zero DOM Hacks) */
+.mp-nav-icon-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.mp-nav-dot {
+  position: absolute;
+  right: -2px;
+  top: -2px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--dsw-static-deepseek-450, #4d6bfe);
+  box-shadow: 0 0 0 2px var(--dsw-alias-bg-layer-1, #12151e);
+  animation: mpNavPulse 1.8s ease-in-out infinite;
+}
+@keyframes mpNavPulse {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.25); opacity: 0.72; }
+}
+
+/* ── Session Header NowPlaying Pill (2-line lyric + hover prev/play/next) */
+.mp-header-pill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 340px;
+  height: 36px;
+  padding: 2px 10px 2px 6px;
+  border-radius: var(--mp-r-pill);
+  border: 1px solid var(--mp-border-1);
+  background: var(--mp-bg-layer-1);
+  transition: border-color var(--mp-t-fast), background var(--mp-t-fast);
+  overflow: hidden;
+}
+.mp-header-pill:hover {
+  border-color: var(--mp-border-2);
+  background: var(--mp-bg-layer-2);
+}
+
+.mp-header-pill-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  text-align: left;
+}
+
+.mp-header-lines {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.2;
+}
+.mp-header-line-1 {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--mp-text-1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mp-header-line-2 {
+  font-size: 10.5px;
+  color: var(--mp-text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mp-header-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 2px;
+}
+.mp-header-ctrl-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--mp-text-2);
+}
+.mp-header-ctrl-btn:hover {
+  background: var(--mp-bg-hover);
+  color: var(--mp-text-1);
+}
+
+/* ── Composer Cluster & Above Lyrics ─────────────────────────────────── */
+.mp-composer-above {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 12px;
+  font-size: 12px;
+  color: var(--mp-text-2);
+  cursor: pointer;
+}
+.mp-composer-above:hover {
+  color: var(--mp-text-1);
+}
+
+.mp-composer-cluster {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.mp-composer-lyric-chip {
+  max-width: 200px;
+  padding: 3px 9px;
+  border-radius: var(--mp-r-pill);
+  font-size: 12px;
+  color: var(--mp-text-2);
+  background: var(--mp-bg-layer-1);
+  border: 1px solid var(--mp-border-1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mp-composer-lyric-chip:hover {
+  color: var(--mp-text-1);
+  border-color: var(--mp-border-2);
+}
+
+/* ── Plugin Manager Quick Config Row ─────────────────────────────────── */
+.mp-plugin-config {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: var(--mp-r-md);
+  background: var(--mp-bg-layer-1);
+  border: 1px solid var(--mp-border-1);
+  font-size: 12.5px;
+}

@@ -1,0 +1,159 @@
+/* DSH Sonic Space v2 — Design Tokens & Reset (100% DSH Theme Safe: Light & Dark) */
+
+.mp-root,
+.mp-overlay,
+.mp-header-pill,
+.mp-composer-cluster,
+.mp-composer-above,
+.mp-plugin-config {
+  /* Surface Hierarchy */
+  --mp-bg-base: var(--dsw-alias-bg-base, #0b0d12);
+  --mp-bg-layer-1: var(--dsw-alias-bg-layer-1, #12151e);
+  --mp-bg-layer-2: var(--dsw-alias-bg-layer-2, #1a1e2b);
+  --mp-bg-layer-3: var(--dsw-alias-bg-layer-3, #232838);
+  --mp-bg-hover: var(--dsw-alias-interactive-bg-hover, rgba(128, 138, 160, 0.1));
+  --mp-bg-active: var(--dsw-alias-interactive-bg-active, rgba(77, 107, 254, 0.14));
+
+  /* Typography */
+  --mp-text-1: var(--dsw-alias-label-primary, #eef1f7);
+  --mp-text-2: var(--dsw-alias-label-secondary, #a2acc2);
+  --mp-text-3: var(--dsw-alias-label-tertiary, #737e96);
+  --mp-text-caption: var(--dsw-alias-label-caption, #5c667d);
+
+  /* Borders */
+  --mp-border-1: var(--dsw-alias-border-l1, rgba(140, 152, 178, 0.1));
+  --mp-border-2: var(--dsw-alias-border-l2, rgba(140, 152, 178, 0.16));
+  --mp-border-3: var(--dsw-alias-border-l3, rgba(140, 152, 178, 0.24));
+
+  /* Accents & Semantic */
+  --mp-accent: var(--dsw-static-deepseek-450, var(--dsw-alias-brand-primary, #4d6bfe));
+  --mp-accent-soft: color-mix(in srgb, var(--mp-accent) 16%, transparent);
+  --mp-accent-border: color-mix(in srgb, var(--mp-accent) 36%, transparent);
+  --mp-success: var(--dsw-alias-state-success-primary, #10b981);
+  --mp-warn: var(--dsw-alias-state-warn-primary, #f59e0b);
+  --mp-danger: var(--dsw-alias-state-error-primary, #ef4444);
+  --mp-heart: #f43f5e;
+  --mp-heart-soft: color-mix(in srgb, #f43f5e 16%, transparent);
+
+  /* Dynamic Ambient Colors (set by Cover ColorExtractor on NowPlaying) */
+  --mp-ambient-1: var(--mp-accent);
+  --mp-ambient-2: color-mix(in srgb, var(--mp-accent) 55%, var(--mp-bg-layer-2));
+
+  /* Glass & Elevation */
+  --mp-glass-bg: color-mix(in srgb, var(--mp-bg-layer-1) 82%, transparent);
+  --mp-glass-strong: color-mix(in srgb, var(--mp-bg-layer-2) 92%, transparent);
+  --mp-shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.12);
+  --mp-shadow-md: 0 8px 28px rgba(0, 0, 0, 0.22);
+  --mp-shadow-lg: var(--dsw-elevation-prominent, 0 16px 48px rgba(0, 0, 0, 0.36));
+
+  /* Radius */
+  --mp-r-sm: var(--dsw-radius-sm, 6px);
+  --mp-r-md: var(--dsw-radius-md, 10px);
+  --mp-r-lg: var(--dsw-radius-lg, 14px);
+  --mp-r-xl: var(--dsw-radius-xl, 20px);
+  --mp-r-pill: 9999px;
+
+  /* 7-Tier Z-Index Scale */
+  --mp-z-content: 10;
+  --mp-z-sticky: 20;
+  --mp-z-dock: 30;
+  --mp-z-stage: 40;
+  --mp-z-drawer: 50;
+  --mp-z-modal: 60;
+  --mp-z-popover: 70;
+  --mp-z-toast: 80;
+
+  /* Layout Metrics */
+  --mp-rail-w: 208px;
+  --mp-dock-h: 74px;
+  --mp-row-h: 56px;
+
+  /* Motion */
+  --mp-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --mp-t-fast: 140ms;
+  --mp-t-mid: 240ms;
+  --mp-t-slow: 420ms;
+
+  font-family: inherit;
+  color: var(--mp-text-1);
+  box-sizing: border-box;
+}
+
+.mp-root *,
+.mp-root *::before,
+.mp-root *::after,
+.mp-overlay *,
+.mp-overlay *::before,
+.mp-overlay *::after {
+  box-sizing: border-box;
+}
+
+.mp-root[data-density='comfortable'] {
+  --mp-row-h: 64px;
+}
+
+.mp-root button,
+.mp-overlay button,
+.mp-header-pill button,
+.mp-composer-cluster button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  padding: 0;
+  margin: 0;
+  cursor: pointer;
+}
+
+.mp-root button:focus-visible,
+.mp-overlay button:focus-visible,
+.mp-root input:focus-visible,
+.mp-overlay input:focus-visible {
+  outline: 2px solid var(--mp-accent);
+  outline-offset: 2px;
+}
+
+.mp-num {
+  font-variant-numeric: tabular-nums;
+}
+
+.mp-ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Custom sleek scrollbars */
+.mp-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--mp-border-2) transparent;
+}
+.mp-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.mp-scroll::-webkit-scrollbar-thumb {
+  background: var(--mp-border-2);
+  border-radius: 99px;
+}
+.mp-scroll::-webkit-scrollbar-thumb:hover {
+  background: var(--mp-border-3);
+}
+.mp-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mp-root,
+  .mp-overlay,
+  .mp-header-pill {
+    --mp-t-fast: 0ms;
+    --mp-t-mid: 0ms;
+    --mp-t-slow: 0ms;
+  }
+  .mp-spin,
+  .mp-eq-bar,
+  .mp-nav-dot {
+    animation: none !important;
+  }
+}
