@@ -10,6 +10,7 @@ import { legacyPathFromKey } from '../../shared/track.ts'
 import { musicApi } from '../api/music-client.ts'
 import { audioEngine } from '../engine/audio-engine.ts'
 import { t } from '../i18n.ts'
+import { viewCache } from '../store/stores.ts'
 import { BarChartIcon, PlayIcon } from '../components/ui/Icons.tsx'
 import { CoverArt, EmptyState, SourceBadge } from '../components/ui/Primitives.tsx'
 
@@ -25,22 +26,31 @@ function formatDurationHuman(seconds: number): string {
 export function StatsView() {
   const [range, setRange] = useState<StatsRange>('month')
   const [subTab, setSubTab] = useState<'tracks' | 'artists'>('tracks')
-  const [data, setData] = useState<StatsResponse | null>(null)
-  const [loading, setLoading] = useState(true)
+  const [data, setData] = useState<StatsResponse | null>(
+    () => (viewCache.stats.get('month')?.data as StatsResponse | undefined) ?? null,
+  )
+  const [loading, setLoading] = useState(() => !viewCache.stats.has('month'))
 
   useEffect(() => {
     let cancelled = false
-    setLoading(true)
+    const hit = viewCache.stats.get(range)?.data as StatsResponse | undefined
+    if (hit) {
+      setData(hit)
+      setLoading(false)
+    } else {
+      setLoading(true)
+    }
     void musicApi
       .getStats(range)
       .then((res) => {
         if (!cancelled) {
+          viewCache.stats.set(range, { data: res, fetchedAt: Date.now() })
           setData(res)
           setLoading(false)
         }
       })
       .catch(() => {
-        if (!cancelled) {
+        if (!cancelled && !hit) {
           setData(null)
           setLoading(false)
         }

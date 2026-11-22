@@ -763,3 +763,21 @@ class NavStore extends ExternalStore<NavState> {
 }
 
 export const navStore = new NavStore()
+
+// ── 5. Client In-Memory View Cache (0ms instant tab switching) ───────────
+export interface DiscoverCacheEntry {
+  daily: UnifiedTrack[]
+  toplists: TopListSummary[]
+  recPlaylists: OnlinePlaylistSummary[]
+  fetchedAt: number
+}
+
+export const viewCache = {
+  discover: new Map<OnlineProvider, DiscoverCacheEntry>(),
+  recentQuick: null as UnifiedTrack[] | null,
+  cloudPlaylist: new Map<string, { tracks: UnifiedTrack[]; fetchedAt: number }>(),
+  toplist: new Map<string, { tracks: UnifiedTrack[]; fetchedAt: number }>(),
+  recentTab: new Map<string, { tracks: UnifiedTrack[]; fetchedAt: number }>(),
+  stats: new Map<string, { data: unknown; fetchedAt: number }>(),
+}
+

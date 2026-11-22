@@ -7,7 +7,7 @@ import type { OnlinePlaylistSummary, OnlineProvider, TopListSummary, UnifiedTrac
 import { musicApi } from '../api/music-client.ts'
 import { audioEngine } from '../engine/audio-engine.ts'
 import { sourceLabel, t } from '../i18n.ts'
-import { libraryStore, navStore, useStore } from '../store/stores.ts'
+import { libraryStore, navStore, useStore, viewCache } from '../store/stores.ts'
 import { CompassIcon, PlayIcon, RefreshIcon, SettingsIcon } from '../components/ui/Icons.tsx'
 import { CoverArt, EmptyState } from '../components/ui/Primitives.tsx'
 import { TrackList } from '../components/track/TrackList.tsx'
@@ -16,10 +16,11 @@ export function DiscoverView() {
   const { config, providers } = useStore(libraryStore)
   const enabled = config.onlineSources
   const [provider, setProvider] = useState<OnlineProvider>(() => enabled[0] || 'kugou')
-  const [daily, setDaily] = useState<UnifiedTrack[]>([])
-  const [toplists, setToplists] = useState<TopListSummary[]>([])
-  const [recPlaylists, setRecPlaylists] = useState<OnlinePlaylistSummary[]>([])
-  const [recentQuick, setRecentQuick] = useState<UnifiedTrack[]>([])
+  const cached = viewCache.discover.get(provider)
+  const [daily, setDaily] = useState<UnifiedTrack[]>(() => cached?.daily ?? [])
+  const [toplists, setToplists] = useState<TopListSummary[]>(() => cached?.toplists ?? [])
+  const [recPlaylists, setRecPlaylists] = useState<OnlinePlaylistSummary[]>(() => cached?.recPlaylists ?? [])
+  const [recentQuick, setRecentQuick] = useState<UnifiedTrack[]>(() => viewCache.recentQuick ?? [])
   const [loading, setLoading] = useState(false)
   const [reloadTick, setReloadTick] = useState(0)
 
@@ -34,7 +35,11 @@ export function DiscoverView() {
     void musicApi
       .getHistory('all', 8)
       .then((res) => {
-        if (!cancelled) setRecentQuick(res.tracks || [])
+        if (!cancelled) {
+          const list = res.tracks || []
+          viewCache.recentQuick = list
+          setRecentQuick(list)
+        }
       })
       .catch(() => {})
     return () => {
@@ -44,19 +49,37 @@ export function DiscoverView() {
 
   useEffect(() => {
     if (enabled.length === 0) return
+    const force = reloadTick > 0
+    const hit = viewCache.discover.get(provider)
+    if (!force && hit) {
+      setDaily(hit.daily)
+      setToplists(hit.toplists)
+      setRecPlaylists(hit.recPlaylists)
+      setLoading(false)
+      return
+    }
     let cancelled = false
     setLoading(true)
     const isLoggedIn = Boolean(providers[provider]?.loggedIn)
 
     Promise.allSettled([
-      isLoggedIn ? musicApi.discover(provider, 'daily') : Promise.resolve({ ok: true as const, tracks: [] }),
-      musicApi.getTopLists(provider),
-      musicApi.getRecommendedPlaylists(provider),
+      isLoggedIn ? musicApi.discover(provider, 'daily', force) : Promise.resolve({ ok: true as const, tracks: [] }),
+      musicApi.getTopLists(provider, force),
+      musicApi.getRecommendedPlaylists(provider, force),
     ]).then(([dRes, tRes, pRes]) => {
       if (cancelled) return
-      setDaily(dRes.status === 'fulfilled' ? dRes.value.tracks || [] : [])
-      setToplists(tRes.status === 'fulfilled' ? (tRes.value.lists || []).slice(0, 12) : [])
-      setRecPlaylists(pRes.status === 'fulfilled' ? (pRes.value.playlists || []).slice(0, 12) : [])
+      const nextDaily = dRes.status === 'fulfilled' ? dRes.value.tracks || [] : []
+      const nextTop = tRes.status === 'fulfilled' ? (tRes.value.lists || []).slice(0, 12) : []
+      const nextRec = pRes.status === 'fulfilled' ? (pRes.value.playlists || []).slice(0, 12) : []
+      viewCache.discover.set(provider, {
+        daily: nextDaily,
+        toplists: nextTop,
+        recPlaylists: nextRec,
+        fetchedAt: Date.now(),
+      })
+      setDaily(nextDaily)
+      setToplists(nextTop)
+      setRecPlaylists(nextRec)
       setLoading(false)
     })
 

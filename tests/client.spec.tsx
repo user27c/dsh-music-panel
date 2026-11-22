@@ -12,7 +12,7 @@ import type { ControlCommand, UnifiedTrack } from '../src/shared/types.ts'
 import { audioEngine } from '../src/client/engine/audio-engine.ts'
 import { sseBridge } from '../src/client/engine/sse-bridge.ts'
 import { setHostLocale } from '../src/client/i18n.ts'
-import { libraryStore, lyricStore, navStore, prefsStore } from '../src/client/store/stores.ts'
+import { libraryStore, lyricStore, navStore, prefsStore, viewCache } from '../src/client/store/stores.ts'
 import { MusicPanel } from '../src/client/App.tsx'
 import { AudioRuntimeHost, HeaderNowPlayingPill } from '../src/client/widgets/ShellWidgets.tsx'
 
@@ -210,6 +210,12 @@ describe('Phase 2–4 Client: Sonic Space v2 UI, Shared Lyrics, SSE Control & Bu
     audioEngine.clearQueue()
     audioEngine.setLeader(true)
     lyricStore.invalidate()
+    viewCache.discover.clear()
+    viewCache.cloudPlaylist.clear()
+    viewCache.toplist.clear()
+    viewCache.recentTab.clear()
+    viewCache.stats.clear()
+    viewCache.recentQuick = null
     navStore.navigate({ view: 'discover' })
     navStore.openNowPlaying(false)
     navStore.toggleQueueDrawer(false)

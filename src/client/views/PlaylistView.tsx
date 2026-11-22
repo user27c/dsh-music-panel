@@ -10,8 +10,8 @@ import type { LikeLevel, OnlineProvider, TopListSummary, UnifiedTrack, UserPlayl
 import { musicApi } from '../api/music-client.ts'
 import { audioEngine } from '../engine/audio-engine.ts'
 import { sourceLabel, t } from '../i18n.ts'
-import { libraryStore, navStore, useStore } from '../store/stores.ts'
-import { ChevronLeftIcon, EditIcon, PlayIcon, PlaylistIcon, ShuffleIcon, TrashIcon } from '../components/ui/Icons.tsx'
+import { libraryStore, navStore, useStore, viewCache } from '../store/stores.ts'
+import { ChevronLeftIcon, EditIcon, PlayIcon, PlaylistIcon, RefreshIcon, ShuffleIcon, TrashIcon } from '../components/ui/Icons.tsx'
 import { Dropdown, EmptyState } from '../components/ui/Primitives.tsx'
 import { TrackList } from '../components/track/TrackList.tsx'
 
@@ -164,32 +164,48 @@ export function CloudPlaylistView({
   kind?: string
 }) {
   const { likeLevels } = useStore(libraryStore)
-  const [tracks, setTracks] = useState<UnifiedTrack[]>([])
-  const [loading, setLoading] = useState(true)
+  const cacheKey = `${provider}:${id}`
+  const [tracks, setTracks] = useState<UnifiedTrack[]>(() => viewCache.cloudPlaylist.get(cacheKey)?.tracks ?? [])
+  const [loading, setLoading] = useState(() => !viewCache.cloudPlaylist.has(cacheKey))
+  const [refreshing, setRefreshing] = useState(false)
   const [sort, setSort] = useState<CloudSort>('default')
   const [heartFilter, setHeartFilter] = useState<0 | LikeLevel>(0)
 
-  useEffect(() => {
-    let cancelled = false
-    setLoading(true)
+  const fetchSongs = (force: boolean) => {
+    const hit = viewCache.cloudPlaylist.get(cacheKey)
+    if (!force && hit) {
+      setTracks(hit.tracks)
+      setLoading(false)
+      return
+    }
+    if (hit) setRefreshing(true)
+    else setLoading(true)
     void musicApi
-      .getCloudPlaylistSongs(provider, id, kind)
+      .getCloudPlaylistSongs(provider, id, kind, force)
       .then((res) => {
-        if (!cancelled) {
-          setTracks(res.tracks || [])
-          setLoading(false)
-        }
+        const list = res.tracks || []
+        viewCache.cloudPlaylist.set(cacheKey, { tracks: list, fetchedAt: Date.now() })
+        setTracks(list)
+        setLoading(false)
+        setRefreshing(false)
+        if (force) libraryStore.toast(`已同步歌单「${name}」（${list.length} 首）`, 'success')
       })
       .catch(() => {
-        if (!cancelled) {
-          setTracks([])
-          setLoading(false)
-        }
+        setLoading(false)
+        setRefreshing(false)
       })
-    return () => {
-      cancelled = true
+  }
+
+  useEffect(() => {
+    const hit = viewCache.cloudPlaylist.get(cacheKey)
+    if (hit) {
+      setTracks(hit.tracks)
+      setLoading(false)
+      return
     }
-  }, [provider, id, kind])
+    setTracks([])
+    fetchSongs(false)
+  }, [cacheKey, kind])
 
   const displayed = useMemo(() => {
     let list = tracks.map((tr) => ({
@@ -234,6 +250,16 @@ export function CloudPlaylistView({
           >
             <ShuffleIcon size={13} />
             {t('player.shuffle')}
+          </button>
+          <button
+            type="button"
+            className="mp-btn mp-btn-ghost"
+            disabled={loading || refreshing}
+            title="从云端强制刷新最新曲目"
+            onClick={() => fetchSongs(true)}
+          >
+            <RefreshIcon size={13} />
+            {refreshing ? '同步中…' : t('common.refresh')}
           </button>
         </div>
       </div>
@@ -288,30 +314,34 @@ export function CloudPlaylistView({
 }
 
 export function TopListView({ provider, list }: { provider: OnlineProvider; list: TopListSummary }) {
-  const [tracks, setTracks] = useState<UnifiedTrack[]>([])
-  const [loading, setLoading] = useState(true)
+  const cacheKey = `${provider}:${list.id}`
+  const [tracks, setTracks] = useState<UnifiedTrack[]>(() => viewCache.toplist.get(cacheKey)?.tracks ?? [])
+  const [loading, setLoading] = useState(() => !viewCache.toplist.has(cacheKey))
 
-  useEffect(() => {
-    let cancelled = false
+  const loadList = (force: boolean) => {
+    const hit = viewCache.toplist.get(cacheKey)
+    if (!force && hit) {
+      setTracks(hit.tracks)
+      setLoading(false)
+      return
+    }
     setLoading(true)
     void musicApi
-      .getTopListSongs(provider, list.id, 60)
+      .getTopListSongs(provider, list.id, 60, force)
       .then((res) => {
-        if (!cancelled) {
-          setTracks(res.tracks || [])
-          setLoading(false)
-        }
+        const items = res.tracks || []
+        viewCache.toplist.set(cacheKey, { tracks: items, fetchedAt: Date.now() })
+        setTracks(items)
+        setLoading(false)
       })
       .catch(() => {
-        if (!cancelled) {
-          setTracks([])
-          setLoading(false)
-        }
+        setLoading(false)
       })
-    return () => {
-      cancelled = true
-    }
-  }, [provider, list.id])
+  }
+
+  useEffect(() => {
+    loadList(false)
+  }, [cacheKey])
 
   return (
     <div>
@@ -332,15 +362,26 @@ export function TopListView({ provider, list }: { provider: OnlineProvider; list
             {sourceLabel(provider)} 榜单 {list.updateFreq ? `· ${list.updateFreq}` : ''} · {tracks.length} 首
           </p>
         </div>
-        <button
-          type="button"
-          className="mp-btn mp-btn-primary"
-          disabled={tracks.length === 0}
-          onClick={() => void audioEngine.playTracks(tracks, 0)}
-        >
-          <PlayIcon size={13} />
-          {t('player.playAll')}
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <button
+            type="button"
+            className="mp-btn mp-btn-primary"
+            disabled={tracks.length === 0}
+            onClick={() => void audioEngine.playTracks(tracks, 0)}
+          >
+            <PlayIcon size={13} />
+            {t('player.playAll')}
+          </button>
+          <button
+            type="button"
+            className="mp-btn mp-btn-ghost"
+            disabled={loading}
+            onClick={() => loadList(true)}
+          >
+            <RefreshIcon size={13} />
+            {t('common.refresh')}
+          </button>
+        </div>
       </div>
 
       {loading ? (

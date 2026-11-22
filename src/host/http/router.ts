@@ -7,6 +7,7 @@ import type { UserStateService } from '../services/user-state.ts'
 import type { PlaylistService } from '../services/playlists.ts'
 import type { ControlBridgeService } from '../services/control-bridge.ts'
 import type { SseHub } from './sse.ts'
+import type { MusicDatabase } from '../storage/db.ts'
 import { fail, isLoopback, isSameOrigin, queryOf } from './helpers.ts'
 import { createOnlineRoutes } from './routes-online.ts'
 import { createLocalRoutes } from './routes-local.ts'
@@ -23,6 +24,7 @@ export interface RouterDeps {
   playlists: PlaylistService
   control: ControlBridgeService
   sse: SseHub
+  musicDb?: MusicDatabase
 }
 
 export function createMusicRouter(deps: RouterDeps) {

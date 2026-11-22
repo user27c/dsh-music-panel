@@ -7,7 +7,7 @@ import type { OnlineProvider, UnifiedTrack } from '../../shared/types.ts'
 import { musicApi } from '../api/music-client.ts'
 import { audioEngine } from '../engine/audio-engine.ts'
 import { sourceLabel, t } from '../i18n.ts'
-import { libraryStore, useStore } from '../store/stores.ts'
+import { libraryStore, useStore, viewCache } from '../store/stores.ts'
 import { ClockIcon, PlayIcon, TrashIcon } from '../components/ui/Icons.tsx'
 import { EmptyState } from '../components/ui/Primitives.tsx'
 import { TrackList } from '../components/track/TrackList.tsx'
@@ -15,21 +15,26 @@ import { TrackList } from '../components/track/TrackList.tsx'
 export function RecentView() {
   const { config, providers } = useStore(libraryStore)
   const [tab, setTab] = useState<'unified' | OnlineProvider>('unified')
-  const [tracks, setTracks] = useState<UnifiedTrack[]>([])
-  const [loading, setLoading] = useState(false)
+  const [tracks, setTracks] = useState<UnifiedTrack[]>(() => viewCache.recentTab.get('unified')?.tracks ?? [])
+  const [loading, setLoading] = useState(() => !viewCache.recentTab.has('unified'))
 
   const load = async (target: 'unified' | OnlineProvider) => {
-    setLoading(true)
+    const hit = viewCache.recentTab.get(target)
+    if (hit) {
+      setTracks(hit.tracks)
+      setLoading(false)
+    } else {
+      setLoading(true)
+    }
     try {
-      if (target === 'unified') {
-        const res = await musicApi.getHistory('all', 150)
-        setTracks(res.tracks || [])
-      } else {
-        const res = await musicApi.discover(target, 'history')
-        setTracks(res.tracks || [])
-      }
+      const list =
+        target === 'unified'
+          ? (await musicApi.getHistory('all', 150)).tracks || []
+          : (await musicApi.discover(target, 'history')).tracks || []
+      viewCache.recentTab.set(target, { tracks: list, fetchedAt: Date.now() })
+      setTracks(list)
     } catch {
-      setTracks([])
+      if (!hit) setTracks([])
     } finally {
       setLoading(false)
     }

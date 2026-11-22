@@ -219,28 +219,33 @@ export const musicApi = {
     requestJson<{ ok: true; tracks: UnifiedTrack[]; errors: Record<string, string> }>(
       `online/search?q=${encodeURIComponent(q)}&source=${encodeURIComponent(source)}&limit=${limit}`,
     ),
-  discover: (provider: OnlineProvider, kind: 'daily' | 'history' = 'daily') =>
-    requestJson<{ ok: true; tracks: UnifiedTrack[] }>(
-      `online/discover?provider=${encodeURIComponent(provider)}&kind=${encodeURIComponent(kind)}`,
+  discover: (provider: OnlineProvider, kind: 'daily' | 'history' = 'daily', refresh = false) =>
+    requestJson<{ ok: true; tracks: UnifiedTrack[]; cached?: boolean; cachedAt?: number }>(
+      `online/discover?provider=${encodeURIComponent(provider)}&kind=${encodeURIComponent(kind)}${refresh ? '&refresh=1' : ''}`,
     ),
-  getTopLists: (provider: OnlineProvider) =>
-    requestJson<{ ok: true; lists: TopListSummary[] }>(`online/toplists?provider=${encodeURIComponent(provider)}`),
-  getTopListSongs: (provider: OnlineProvider, id: string, limit = 50) =>
-    requestJson<{ ok: true; tracks: UnifiedTrack[] }>(
-      `online/toplist-songs?provider=${encodeURIComponent(provider)}&id=${encodeURIComponent(id)}&limit=${limit}`,
+  getTopLists: (provider: OnlineProvider, refresh = false) =>
+    requestJson<{ ok: true; lists: TopListSummary[]; cached?: boolean }>(
+      `online/toplists?provider=${encodeURIComponent(provider)}${refresh ? '&refresh=1' : ''}`,
     ),
-  getRecommendedPlaylists: (provider: OnlineProvider) =>
-    requestJson<{ ok: true; playlists: OnlinePlaylistSummary[] }>(
-      `online/recommended-playlists?provider=${encodeURIComponent(provider)}`,
+  getTopListSongs: (provider: OnlineProvider, id: string, limit = 50, refresh = false) =>
+    requestJson<{ ok: true; tracks: UnifiedTrack[]; cached?: boolean }>(
+      `online/toplist-songs?provider=${encodeURIComponent(provider)}&id=${encodeURIComponent(id)}&limit=${limit}${refresh ? '&refresh=1' : ''}`,
     ),
-  getMyCloudPlaylists: (provider: OnlineProvider) =>
-    requestJson<{ ok: true; playlists: OnlinePlaylistSummary[] }>(
-      `online/my-playlists?provider=${encodeURIComponent(provider)}`,
+  getRecommendedPlaylists: (provider: OnlineProvider, refresh = false) =>
+    requestJson<{ ok: true; playlists: OnlinePlaylistSummary[]; cached?: boolean }>(
+      `online/recommended-playlists?provider=${encodeURIComponent(provider)}${refresh ? '&refresh=1' : ''}`,
     ),
-  getCloudPlaylistSongs: (provider: OnlineProvider, id: string, kind?: string) => {
+  getMyCloudPlaylists: (provider: OnlineProvider, refresh = false) =>
+    requestJson<{ ok: true; playlists: OnlinePlaylistSummary[]; cached?: boolean }>(
+      `online/my-playlists?provider=${encodeURIComponent(provider)}${refresh ? '&refresh=1' : ''}`,
+    ),
+  getCloudPlaylistSongs: (provider: OnlineProvider, id: string, kind?: string, refresh = false) => {
     const qs = new URLSearchParams({ provider, id })
     if (kind) qs.set('kind', kind)
-    return requestJson<{ ok: true; tracks: UnifiedTrack[] }>(`online/playlist-songs?${qs.toString()}`)
+    if (refresh) qs.set('refresh', '1')
+    return requestJson<{ ok: true; tracks: UnifiedTrack[]; cached?: boolean; cachedAt?: number }>(
+      `online/playlist-songs?${qs.toString()}`,
+    )
   },
   addToCloudPlaylist: (provider: OnlineProvider, playlistId: string, track: UnifiedTrack) =>
     requestJson<{ ok: true }>('online/playlist-add', {

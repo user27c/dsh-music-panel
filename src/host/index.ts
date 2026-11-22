@@ -71,6 +71,7 @@ export function apply(
     playlists,
     control,
     sse,
+    musicDb,
   })
 
   ctx.effect(() => {

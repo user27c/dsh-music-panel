@@ -21,12 +21,17 @@ import {
   sendJson,
 } from './helpers.ts'
 
+import type { MusicDatabase } from '../storage/db.ts'
+import type { SseHub } from './sse.ts'
+
 export interface OnlineRouteDeps {
   settings: SettingsStore
   providerStore: ProviderStore
   onlineCache: OnlineCacheService
   userState: UserStateService
   library: LibraryService
+  musicDb?: MusicDatabase
+  sse?: SseHub
 }
 
 export function createOnlineRoutes(deps: OnlineRouteDeps) {
@@ -35,6 +40,87 @@ export function createOnlineRoutes(deps: OnlineRouteDeps) {
   const PRIME_MAX = 2
   const PRIME_BYTE_CAP = 120 * 1024 * 1024
   const PRIME_TIMEOUT_MS = 25_000
+
+  const inflightSwr = new Map<string, Promise<unknown>>()
+  const memSwr = new Map<string, { data: unknown; savedAt: number }>()
+
+  function readSwr<T>(key: string): { data: T; savedAt: number } | null {
+    const mem = memSwr.get(key)
+    if (mem) return mem as { data: T; savedAt: number }
+    const fromDb = deps.musicDb?.getKv<{ data: T; savedAt: number }>(key) ?? null
+    if (fromDb && typeof fromDb.savedAt === 'number') {
+      memSwr.set(key, fromDb)
+      return fromDb
+    }
+    return null
+  }
+
+  function writeSwr<T>(key: string, data: T): { data: T; savedAt: number } {
+    const entry = { data, savedAt: Date.now() }
+    memSwr.set(key, entry)
+    try {
+      deps.musicDb?.setKv(key, entry)
+    } catch {
+      // non-fatal
+    }
+    return entry
+  }
+
+  function clearSwrPrefix(prefix: string): void {
+    for (const k of memSwr.keys()) {
+      if (k.startsWith(prefix)) memSwr.delete(k)
+    }
+    try {
+      deps.musicDb?.db.prepare('DELETE FROM kv_state WHERE key LIKE ?').run(`${prefix}%`)
+    } catch {
+      // non-fatal
+    }
+  }
+
+  async function resolveSwr<T>(
+    key: string,
+    ttlMs: number,
+    forceRefresh: boolean,
+    fetcher: () => Promise<T>,
+  ): Promise<{ data: T; cached: boolean; stale: boolean; cachedAt: number }> {
+    const existing = readSwr<T>(key)
+    const runFetch = (): Promise<T> => {
+      const running = inflightSwr.get(key)
+      if (running) return running as Promise<T>
+      const p = fetcher()
+        .then((fresh) => {
+          writeSwr(key, fresh)
+          return fresh
+        })
+        .finally(() => {
+          inflightSwr.delete(key)
+        })
+      inflightSwr.set(key, p)
+      return p
+    }
+
+    if (!forceRefresh && existing) {
+      const stale = Date.now() - existing.savedAt > ttlMs
+      if (stale) {
+        void runFetch()
+          .then(() => {
+            deps.sse?.broadcast({ type: 'library.updated', reason: `swr:${key}` })
+          })
+          .catch(() => {})
+      }
+      return { data: existing.data, cached: true, stale, cachedAt: existing.savedAt }
+    }
+
+    try {
+      const fresh = await runFetch()
+      return { data: fresh, cached: false, stale: false, cachedAt: Date.now() }
+    } catch (err) {
+      if (existing) {
+        return { data: existing.data, cached: true, stale: true, cachedAt: existing.savedAt }
+      }
+      throw err
+    }
+  }
 
   function mergeUserState(tracks: UnifiedTrack[], cachedMap?: Record<string, boolean>): UnifiedTrack[] {
     const states = deps.userState.getAllStatesMap()
@@ -515,6 +601,7 @@ export function createOnlineRoutes(deps: OnlineRouteDeps) {
     if (pathname === '/online/discover' && method === 'GET') {
       const provider = (params.get('provider') || '').trim()
       const kind = (params.get('kind') || '').trim()
+      const force = params.get('refresh') === '1'
       if (!isOnlineProvider(provider)) {
         fail(res, 400, 'BAD_PROVIDER', '未知平台')
         return true
@@ -524,10 +611,22 @@ export function createOnlineRoutes(deps: OnlineRouteDeps) {
         return true
       }
       try {
-        const session = await deps.providerStore.session(provider)
-        const result = await providers.discover(provider, kind, session)
-        const songs = await enrichOnlineTracks(provider, result.songs)
-        sendJson(res, 200, { ok: true, provider, kind, name: result.name, trackCount: songs.length, songs, tracks: songs })
+        const swr = await resolveSwr(`swr:discover:${provider}:${kind}`, 30 * 60_000, force, async () => {
+          const session = await deps.providerStore.session(provider)
+          return providers.discover(provider, kind, session)
+        })
+        const songs = await enrichOnlineTracks(provider, swr.data.songs)
+        sendJson(res, 200, {
+          ok: true,
+          provider,
+          kind,
+          name: swr.data.name,
+          trackCount: songs.length,
+          songs,
+          tracks: songs,
+          cached: swr.cached,
+          cachedAt: swr.cachedAt,
+        })
       } catch (err) {
         fail(res, 502, 'DISCOVER_FAILED', err instanceof Error ? err.message : '获取失败')
       }
@@ -536,15 +635,18 @@ export function createOnlineRoutes(deps: OnlineRouteDeps) {
 
     if (pathname === '/online/toplists' && method === 'GET') {
       const provider = (params.get('provider') || '').trim()
+      const force = params.get('refresh') === '1'
       if (!isOnlineProvider(provider)) {
         fail(res, 400, 'BAD_PROVIDER', '未知平台')
         return true
       }
       try {
-        const cookie = await deps.providerStore.cookie(provider)
-        const session = await deps.providerStore.session(provider)
-        const lists = await providers.topLists(provider, cookie, session)
-        sendJson(res, 200, { ok: true, provider, lists })
+        const swr = await resolveSwr(`swr:toplists:${provider}`, 4 * 60 * 60_000, force, async () => {
+          const cookie = await deps.providerStore.cookie(provider)
+          const session = await deps.providerStore.session(provider)
+          return providers.topLists(provider, cookie, session)
+        })
+        sendJson(res, 200, { ok: true, provider, lists: swr.data, cached: swr.cached, cachedAt: swr.cachedAt })
       } catch (err) {
         fail(res, 502, 'TOPLISTS_FAILED', err instanceof Error ? err.message : '榜单列表获取失败')
       }
@@ -554,16 +656,29 @@ export function createOnlineRoutes(deps: OnlineRouteDeps) {
     if (pathname === '/online/toplist-songs' && method === 'GET') {
       const provider = (params.get('provider') || '').trim()
       const id = (params.get('id') || '').trim()
+      const force = params.get('refresh') === '1'
       if (!isOnlineProvider(provider) || !id) {
         fail(res, 400, 'BAD_REQUEST', '缺少 provider / id')
         return true
       }
       try {
-        const cookie = await deps.providerStore.cookie(provider)
-        const session = await deps.providerStore.session(provider)
-        const result = await providers.topListSongs(provider, id, cookie, session)
-        const songs = await enrichOnlineTracks(provider, result.songs)
-        sendJson(res, 200, { ok: true, provider, id, name: result.name, cover: result.cover, songs, tracks: songs })
+        const swr = await resolveSwr(`swr:toplist-songs:${provider}:${id}`, 60 * 60_000, force, async () => {
+          const cookie = await deps.providerStore.cookie(provider)
+          const session = await deps.providerStore.session(provider)
+          return providers.topListSongs(provider, id, cookie, session)
+        })
+        const songs = await enrichOnlineTracks(provider, swr.data.songs)
+        sendJson(res, 200, {
+          ok: true,
+          provider,
+          id,
+          name: swr.data.name,
+          cover: swr.data.cover,
+          songs,
+          tracks: songs,
+          cached: swr.cached,
+          cachedAt: swr.cachedAt,
+        })
       } catch (err) {
         fail(res, 502, 'TOPLIST_SONGS_FAILED', err instanceof Error ? err.message : '榜单曲目获取失败')
       }
@@ -572,15 +687,18 @@ export function createOnlineRoutes(deps: OnlineRouteDeps) {
 
     if (pathname === '/online/recommended-playlists' && method === 'GET') {
       const provider = (params.get('provider') || '').trim()
+      const force = params.get('refresh') === '1'
       if (!isOnlineProvider(provider)) {
         fail(res, 400, 'BAD_PROVIDER', '未知平台')
         return true
       }
       try {
-        const cookie = await deps.providerStore.cookie(provider)
-        const session = await deps.providerStore.session(provider)
-        const playlists = await providers.recommendedPlaylists(provider, cookie, session)
-        sendJson(res, 200, { ok: true, provider, playlists })
+        const swr = await resolveSwr(`swr:rec-playlists:${provider}`, 2 * 60 * 60_000, force, async () => {
+          const cookie = await deps.providerStore.cookie(provider)
+          const session = await deps.providerStore.session(provider)
+          return providers.recommendedPlaylists(provider, cookie, session)
+        })
+        sendJson(res, 200, { ok: true, provider, playlists: swr.data, cached: swr.cached, cachedAt: swr.cachedAt })
       } catch (err) {
         fail(res, 502, 'RECOMMENDED_FAILED', err instanceof Error ? err.message : '推荐歌单获取失败')
       }
@@ -589,15 +707,18 @@ export function createOnlineRoutes(deps: OnlineRouteDeps) {
 
     if (pathname === '/online/my-playlists' && method === 'GET') {
       const provider = (params.get('provider') || '').trim()
+      const force = params.get('refresh') === '1'
       if (!isOnlineProvider(provider)) {
         fail(res, 400, 'BAD_PROVIDER', '未知平台')
         return true
       }
       try {
-        const cookie = await deps.providerStore.cookie(provider)
-        const session = await deps.providerStore.session(provider)
-        const playlists = await providers.myPlaylists(provider, cookie, session)
-        sendJson(res, 200, { ok: true, provider, playlists })
+        const swr = await resolveSwr(`swr:my-playlists:${provider}`, 30 * 60_000, force, async () => {
+          const cookie = await deps.providerStore.cookie(provider)
+          const session = await deps.providerStore.session(provider)
+          return providers.myPlaylists(provider, cookie, session)
+        })
+        sendJson(res, 200, { ok: true, provider, playlists: swr.data, cached: swr.cached, cachedAt: swr.cachedAt })
       } catch (err) {
         fail(res, 502, 'PLAYLISTS_FAILED', err instanceof Error ? err.message : '歌单获取失败')
       }
@@ -607,23 +728,28 @@ export function createOnlineRoutes(deps: OnlineRouteDeps) {
     if (pathname === '/online/playlist-songs' && method === 'GET') {
       const provider = (params.get('provider') || '').trim()
       const id = (params.get('id') || '').trim()
+      const force = params.get('refresh') === '1'
       if (!isOnlineProvider(provider) || !id) {
         fail(res, 400, 'BAD_REQUEST', '缺少 provider / id')
         return true
       }
       try {
-        const cookie = await deps.providerStore.cookie(provider)
-        const session = await deps.providerStore.session(provider)
-        const result = await providers.playlistSongs(provider, id, cookie, session)
-        const songs = await enrichOnlineTracks(provider, result.songs)
+        const swr = await resolveSwr(`swr:playlist-songs:${provider}:${id}`, 60 * 60_000, force, async () => {
+          const cookie = await deps.providerStore.cookie(provider)
+          const session = await deps.providerStore.session(provider)
+          return providers.playlistSongs(provider, id, cookie, session)
+        })
+        const songs = await enrichOnlineTracks(provider, swr.data.songs)
         sendJson(res, 200, {
           ok: true,
           provider,
-          name: result.name,
-          cover: result.cover,
-          trackCount: result.trackCount,
+          name: swr.data.name,
+          cover: swr.data.cover,
+          trackCount: swr.data.trackCount,
           songs,
           tracks: songs,
+          cached: swr.cached,
+          cachedAt: swr.cachedAt,
         })
       } catch (err) {
         fail(res, 502, 'PLAYLIST_SONGS_FAILED', err instanceof Error ? err.message : '歌单歌曲获取失败')
@@ -809,6 +935,9 @@ export function createOnlineRoutes(deps: OnlineRouteDeps) {
         return true
       }
       await deps.providerStore.clear(provider)
+      clearSwrPrefix(`swr:my-playlists:${provider}`)
+      clearSwrPrefix(`swr:discover:${provider}:`)
+      clearSwrPrefix(`swr:playlist-songs:${provider}:`)
       if (provider === 'kugou') {
         kugouProfileTried = false
         providers.invalidateKugouCache()
