@@ -7,7 +7,7 @@
  * - Floating Glass Dock + Immersive NowPlaying Stage + ModalsHost + ToastHost
  */
 
-import { useEffect, useRef, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { audioEngine } from './engine/audio-engine.ts'
 import { tabCoordinator } from './engine/tab-coordinator.ts'
 import { sourceLabel, t } from './i18n.ts'
@@ -24,11 +24,13 @@ import {
   MusicNoteIcon,
   PlaylistIcon,
   PlusIcon,
+  RefreshIcon,
   SearchIcon,
   SettingsIcon,
 } from './components/ui/Icons.tsx'
 import { ToastHost } from './components/ui/Primitives.tsx'
 import { FloatingDock } from './components/player/FloatingDock.tsx'
+import { getDshAudioHub, notifyDshAudioHub } from './widgets/ShellWidgets.tsx'
 import { NowPlayingStage } from './components/now-playing/NowPlayingStage.tsx'
 import { ModalsHost } from './modals/ModalsHost.tsx'
 import { DiscoverView } from './views/DiscoverView.tsx'
@@ -54,12 +56,22 @@ export function MusicPanel() {
   const playback = useSyncExternalStore(audioEngine.subscribeState, audioEngine.getState, audioEngine.getState)
   const searchRef = useRef<HTMLInputElement>(null)
   const rootRef = useRef<HTMLDivElement>(null)
+  const [showAllCloud, setShowAllCloud] = useState(false)
+  const [syncingCloud, setSyncingCloud] = useState(false)
 
   useEffect(() => {
     if (!lib.initialized) {
       void libraryStore.bootstrap()
     }
   }, [lib.initialized])
+
+  useEffect(() => {
+    const hub = getDshAudioHub()
+    if (!hub.ximalayaPlaying && hub.musicHasTrack && hub.activeSource !== 'music') {
+      hub.activeSource = 'music'
+      notifyDshAudioHub()
+    }
+  }, [])
 
   // Isolated panel keyboard shortcuts
   useEffect(() => {
@@ -215,8 +227,24 @@ export function MusicPanel() {
           <div className="mp-rail-section mp-rail-playlists">
             <div className="mp-rail-heading">
               <span>{t('nav.cloudPlaylists')}</span>
+              <button
+                type="button"
+                className="mp-rail-heading-btn"
+                title="同步云端歌单列表"
+                disabled={syncingCloud}
+                onClick={() => {
+                  setSyncingCloud(true)
+                  void Promise.all(
+                    lib.config.onlineSources
+                      .filter((src) => lib.providers[src]?.loggedIn)
+                      .map((src) => libraryStore.refreshCloudPlaylists(src, true)),
+                  ).finally(() => setSyncingCloud(false))
+                }}
+              >
+                <RefreshIcon size={12} />
+              </button>
             </div>
-            {cloudEntries.slice(0, 20).map(({ provider, pl }) => (
+            {(showAllCloud ? cloudEntries : cloudEntries.slice(0, 20)).map(({ provider, pl }) => (
               <button
                 key={`${provider}:${pl.id}`}
                 type="button"
@@ -239,6 +267,18 @@ export function MusicPanel() {
                 {pl.trackCount > 0 ? <span className="mp-rail-item-count">{pl.trackCount}</span> : null}
               </button>
             ))}
+            {cloudEntries.length > 20 ? (
+              <button
+                type="button"
+                className="mp-rail-item"
+                style={{ opacity: 0.75, fontSize: 12 }}
+                onClick={() => setShowAllCloud((v) => !v)}
+              >
+                <span className="mp-rail-item-label">
+                  {showAllCloud ? '收起部分歌单' : `展开全部（共 ${cloudEntries.length} 个）`}
+                </span>
+              </button>
+            ) : null}
           </div>
         ) : null}
 

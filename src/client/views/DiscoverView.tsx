@@ -257,7 +257,7 @@ export function DiscoverView() {
                         provider,
                         id: pl.id,
                         name: pl.name,
-                        kind: pl.kind,
+                        kind: 'public',
                       })
                     }
                     onKeyDown={(e) => {
@@ -267,7 +267,7 @@ export function DiscoverView() {
                           provider,
                           id: pl.id,
                           name: pl.name,
-                          kind: pl.kind,
+                          kind: 'public',
                         })
                       }
                     }}

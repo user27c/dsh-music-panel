@@ -90,18 +90,27 @@ export function SettingsView() {
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                   {info?.loggedIn ? (
-                    <button
-                      type="button"
-                      className="mp-btn mp-btn-sm mp-btn-ghost"
-                      onClick={() => {
-                        void musicApi.logout(src).then(() => {
-                          libraryStore.toast(`已退出 ${sourceLabel(src)}`, 'info')
-                          void libraryStore.refreshProviders()
-                        })
-                      }}
-                    >
-                      {t('common.logout')}
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        className="mp-btn mp-btn-sm"
+                        onClick={() => navStore.openModal({ kind: 'qr-login', provider: src })}
+                      >
+                        重新扫码
+                      </button>
+                      <button
+                        type="button"
+                        className="mp-btn mp-btn-sm mp-btn-ghost"
+                        onClick={() => {
+                          void musicApi.logout(src).then(() => {
+                            libraryStore.toast(`已退出 ${sourceLabel(src)}`, 'info')
+                            void libraryStore.refreshProviders()
+                          })
+                        }}
+                      >
+                        {t('common.logout')}
+                      </button>
+                    </>
                   ) : (
                     <button
                       type="button"

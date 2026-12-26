@@ -1,17 +1,17 @@
+> **上游来源与本地改造说明**：本仓库基于 [`Aliboder/dsh-music-panel`](https://github.com/Aliboder/dsh-music-panel)（MIT，基线 `0.11.1`）深度改造并重构为 **V2 Sonic Space**（`feat/v2-redesign`）。主要本地改动包括：TypeScript + tsdown + Vitest 工程化重构、SQLite（`node:sqlite` WAL）混合持久化、酷狗优先/VIP 播放与「我喜欢」全量翻页、本地 1–3 心喜爱度分级、发现页（每日推荐/榜单/推荐歌单）、逐字歌词与跨源音频焦点协同（`__dshAudioHub__`）。详见 [FORK.md](FORK.md) 与 [CHANGELOG.md](CHANGELOG.md)。
+
 <div align="center">
 
-# 🎵 dsh-music-panel
+# 🎵 dsh-music-panel（Sonic Space V2）
 
 **在 DeepSeek Harness 里，把本地曲库和三个在线音乐平台装进同一台播放器。**
 
-本地扫描 · 封面墙 · 歌词翻译 · 元数据编辑 · 在线播放（网易云 / QQ 音乐 / 酷狗）· 音频缓存 · 纯本地运行
+本地扫描 · 封面墙 · 逐字歌词与翻译 · 元数据编辑 · 在线播放（酷狗 / 网易云 / QQ 音乐）· HTTP Range 缓存 · AI 播控协同
 
-[![npm](https://img.shields.io/npm/v/dsh-music-panel.svg?color=%235686fe)](https://www.npmjs.com/package/dsh-music-panel)
-[![CI](https://github.com/Aliboder/dsh-music-panel/actions/workflows/ci.yml/badge.svg)](https://github.com/Aliboder/dsh-music-panel/actions/workflows/ci.yml)
-[![license](https://img.shields.io/npm/l/dsh-music-panel.svg)](LICENSE)
-[![DSH](https://img.shields.io/badge/DeepSeek%20Harness-plugin-5686fe)](https://github.com/Aliboder/dsh-music-panel)
+[![license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![DSH](https://img.shields.io/badge/DeepSeek%20Harness-plugin-5686fe)](https://github.com/user27c/dsh-music-panel)
 
-<img src="docs/screenshots/library-grid.png" alt="曲库封面墙" width="100%" />
+<img src="docs/screenshots/discover.png" alt="发现音乐界面" width="100%" />
 
 </div>
 
@@ -27,14 +27,14 @@
 
 ## 📸 截图
 
-| 播放页 · 黑胶 + 歌词 | 播放统计 |
+| 发现音乐（每日推荐 / 云端歌单） | 本地音乐（支持 FLAC/MP3/文件夹与查重回收站） |
 | :---: | :---: |
-| <img src="docs/screenshots/now-playing.png" alt="播放页" /> | <img src="docs/screenshots/stats.png" alt="播放统计" /> |
+| <img src="docs/screenshots/discover.png" alt="发现音乐" /> | <img src="docs/screenshots/library.png" alt="本地音乐" /> |
 
 <details>
-<summary>更多截图</summary>
+<summary>设置界面截图</summary>
 
-<img src="docs/screenshots/library-grid.png" alt="曲库封面墙" width="100%" />
+<img src="docs/screenshots/settings.png" alt="在线音源、音质与本地目录设置" width="100%" />
 
 </details>
 

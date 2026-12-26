@@ -416,7 +416,7 @@ function QrLoginModal({ provider, onClose }: { provider: OnlineProvider; onClose
             stopped = true
             clearInterval(timer)
             libraryStore.toast(`${sourceLabel(provider)} 登录成功！`, 'success')
-            void libraryStore.refreshProviders()
+            void libraryStore.onProviderAuthenticated(provider)
             onClose()
           } else if (res.status === 'expired') {
             stopped = true

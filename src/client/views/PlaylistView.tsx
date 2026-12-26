@@ -5,9 +5,9 @@
  * - `TopListView`: Chart detail view.
  */
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { LikeLevel, OnlineProvider, TopListSummary, UnifiedTrack, UserPlaylist } from '../../shared/types.ts'
-import { musicApi } from '../api/music-client.ts'
+import { MusicApiError, musicApi } from '../api/music-client.ts'
 import { audioEngine } from '../engine/audio-engine.ts'
 import { sourceLabel, t } from '../i18n.ts'
 import { libraryStore, navStore, useStore, viewCache } from '../store/stores.ts'
@@ -163,49 +163,76 @@ export function CloudPlaylistView({
   name: string
   kind?: string
 }) {
-  const { likeLevels } = useStore(libraryStore)
+  const { likeLevels, authVersion } = useStore(libraryStore)
   const cacheKey = `${provider}:${id}`
   const [tracks, setTracks] = useState<UnifiedTrack[]>(() => viewCache.cloudPlaylist.get(cacheKey)?.tracks ?? [])
   const [loading, setLoading] = useState(() => !viewCache.cloudPlaylist.has(cacheKey))
   const [refreshing, setRefreshing] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [needsRelogin, setNeedsRelogin] = useState(false)
   const [sort, setSort] = useState<CloudSort>('default')
   const [heartFilter, setHeartFilter] = useState<0 | LikeLevel>(0)
+  const reqSeqRef = useRef(0)
 
   const fetchSongs = (force: boolean) => {
     const hit = viewCache.cloudPlaylist.get(cacheKey)
-    if (!force && hit) {
+    if (!force && hit && hit.tracks.length > 0) {
       setTracks(hit.tracks)
+      setError(null)
+      setNeedsRelogin(false)
       setLoading(false)
       return
     }
-    if (hit) setRefreshing(true)
+    const seq = ++reqSeqRef.current
+    setError(null)
+    setNeedsRelogin(false)
+    if (hit && hit.tracks.length > 0) setRefreshing(true)
+    else if (tracks.length > 0 && force) setRefreshing(true)
     else setLoading(true)
+
     void musicApi
       .getCloudPlaylistSongs(provider, id, kind, force)
       .then((res) => {
+        if (reqSeqRef.current !== seq) return
         const list = res.tracks || []
-        viewCache.cloudPlaylist.set(cacheKey, { tracks: list, fetchedAt: Date.now() })
+        if (list.length > 0) {
+          viewCache.cloudPlaylist.set(cacheKey, { tracks: list, fetchedAt: Date.now() })
+        } else {
+          viewCache.cloudPlaylist.delete(cacheKey)
+        }
         setTracks(list)
+        setError(null)
+        setNeedsRelogin(false)
         setLoading(false)
         setRefreshing(false)
         if (force) libraryStore.toast(`已同步歌单「${name}」（${list.length} 首）`, 'success')
       })
-      .catch(() => {
+      .catch((err) => {
+        if (reqSeqRef.current !== seq) return
+        const msg = err instanceof Error ? err.message : '歌单同步失败，请稍后重试'
+        const isAuth =
+          err instanceof MusicApiError &&
+          (err.action === 'relogin' || err.code === 'AUTH_EXPIRED' || err.status === 401)
+        setError(msg)
+        setNeedsRelogin(isAuth)
         setLoading(false)
         setRefreshing(false)
+        libraryStore.toast(msg, 'error')
       })
   }
 
   useEffect(() => {
     const hit = viewCache.cloudPlaylist.get(cacheKey)
-    if (hit) {
+    if (hit && hit.tracks.length > 0) {
       setTracks(hit.tracks)
+      setError(null)
+      setNeedsRelogin(false)
       setLoading(false)
       return
     }
     setTracks([])
     fetchSongs(false)
-  }, [cacheKey, kind])
+  }, [cacheKey, kind, authVersion])
 
   const displayed = useMemo(() => {
     let list = tracks.map((tr) => ({
@@ -264,6 +291,41 @@ export function CloudPlaylistView({
         </div>
       </div>
 
+      {error && tracks.length > 0 ? (
+        <div
+          role="alert"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
+            padding: '10px 14px',
+            marginBottom: 12,
+            borderRadius: 'var(--mp-r-md)',
+            border: '1px solid color-mix(in srgb, var(--mp-danger) 35%, transparent)',
+            background: 'color-mix(in srgb, var(--mp-danger) 10%, transparent)',
+            fontSize: 12.5,
+            color: 'var(--mp-text-1)',
+          }}
+        >
+          <span>{error}（已保留上次缓存曲目）</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+            {needsRelogin ? (
+              <button
+                type="button"
+                className="mp-btn mp-btn-sm mp-btn-primary"
+                onClick={() => navStore.openModal({ kind: 'qr-login', provider })}
+              >
+                重新扫码登录
+              </button>
+            ) : null}
+            <button type="button" className="mp-btn mp-btn-sm" onClick={() => fetchSongs(true)}>
+              重试
+            </button>
+          </div>
+        </div>
+      ) : null}
+
       {/* Filter bar NEVER hides on empty state */}
       <div className="mp-toolbar">
         {([0, 1, 2, 3] as const).map((lv) => (
@@ -297,9 +359,33 @@ export function CloudPlaylistView({
         <div className="mp-empty">{t('common.loading')}</div>
       ) : displayed.length === 0 ? (
         <EmptyState
-          title={heartFilter > 0 ? `该歌单中暂无 ${heartFilter} 心歌曲` : '歌单为空'}
+          title={
+            error
+              ? needsRelogin
+                ? `${sourceLabel(provider)} 登录已过期`
+                : '歌单加载失败'
+              : heartFilter > 0
+                ? `该歌单中暂无 ${heartFilter} 心歌曲`
+                : '歌单为空'
+          }
+          description={error || undefined}
           action={
-            heartFilter > 0 ? (
+            error ? (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                {needsRelogin ? (
+                  <button
+                    type="button"
+                    className="mp-btn mp-btn-primary"
+                    onClick={() => navStore.openModal({ kind: 'qr-login', provider })}
+                  >
+                    重新扫码登录
+                  </button>
+                ) : null}
+                <button type="button" className="mp-btn" onClick={() => fetchSongs(true)}>
+                  重试同步
+                </button>
+              </div>
+            ) : heartFilter > 0 ? (
               <button type="button" className="mp-btn mp-btn-primary" onClick={() => setHeartFilter(0)}>
                 重置红心筛选
               </button>

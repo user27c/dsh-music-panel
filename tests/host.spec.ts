@@ -382,4 +382,80 @@ describe('Phase 1 Host: SQLite migration, hybrid playlists, cache, SSE & AI tool
       }
     })
   })
+
+  it('rejects poisoned empty cloud playlist cache and returns 401 AUTH_EXPIRED without overwriting valid cache', async () => {
+    await withTempDir(async (dir) => {
+      const settings = createSettings({ dshHome: dir })
+      const musicDb = createMusicDatabase({ dir: settings.dir })
+      const providerStore = createProviderStore({ dir: settings.dir })
+      const sse = createSseHub()
+      const control = createControlBridge(sse)
+      const userState = createUserStateService(musicDb)
+      const playlists = createPlaylistService(musicDb, userState)
+      const library = createLibraryService({ getSettings: settings.read, musicDb, userState, dataDir: settings.dir })
+      const onlineCache = createOnlineCacheService({ dir: settings.dir, musicDb, sse })
+
+      // Seed my-playlists metadata claiming playlist id=2 has 100 tracks, plus a poisoned 0-song cache
+      musicDb.setKv('swr:my-playlists:kugou', {
+        data: [{ provider: 'kugou', id: '2', name: '我喜欢', cover: '', trackCount: 100, creator: '', kind: 'own', isDefault: true, isLike: true }],
+        savedAt: Date.now(),
+      })
+      musicDb.setKv('swr:playlist-songs:kugou:2', {
+        data: { name: '我喜欢', cover: '', trackCount: 0, songs: [] },
+        savedAt: Date.now(),
+      })
+
+      const handler = createMusicRouter({
+        settings,
+        providerStore,
+        library,
+        onlineCache,
+        userState,
+        playlists,
+        control,
+        sse,
+        musicDb,
+      })
+      const server = http.createServer((req, res) => {
+        void handler(req, res)
+      })
+      await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
+      const port = (server.address() as { port: number }).port
+      const base = `http://127.0.0.1:${port}`
+
+      try {
+        // 1) Poisoned 0-song cache must be ignored; private own playlist must NOT fall back to public specialid=2
+        const res1 = await fetch(`${base}/music/online/playlist-songs?provider=kugou&id=2&kind=own`)
+        expect(res1.status).toBe(401)
+        const j1 = await res1.json()
+        expect(j1.ok).toBe(false)
+        expect(j1.error.code).toBe('AUTH_EXPIRED')
+        expect(j1.error.action).toBe('relogin')
+
+        // 2) Valid non-empty cache is served normally, and a failed refresh=1 returns 401 without wiping valid cache
+        musicDb.setKv('swr:playlist-songs:kugou:2', {
+          data: {
+            name: '我喜欢',
+            cover: '',
+            trackCount: 1,
+            songs: [{ key: 'online:kugou:abc', path: 'online:kugou:abc', source: 'kugou', providerId: 'abc', title: '晴天', artist: '周杰伦', album: '', durationSec: 200, hasCover: false, likeLevel: 0, plays: 0 }],
+          },
+          savedAt: Date.now(),
+        })
+        const resCached = await (await fetch(`${base}/music/online/playlist-songs?provider=kugou&id=2&kind=own`)).json()
+        expect(resCached.ok).toBe(true)
+        expect(resCached.tracks.length).toBe(1)
+
+        const resForce = await fetch(`${base}/music/online/playlist-songs?provider=kugou&id=2&kind=own&refresh=1`)
+        expect(resForce.status).toBe(401)
+
+        // Valid cache still intact after failed force sync
+        const afterForce = musicDb.getKv<{ data: { songs: unknown[] } }>('swr:playlist-songs:kugou:2')
+        expect(afterForce?.data.songs.length).toBe(1)
+      } finally {
+        await new Promise<void>((r) => server.close(() => r()))
+        musicDb.close()
+      }
+    })
+  })
 })

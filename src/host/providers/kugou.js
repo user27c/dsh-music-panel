@@ -161,6 +161,28 @@ async function kgGateway(path, params, session, { method = 'GET', data = null, h
   return { status: res.status, json, text }
 }
 
+/** Android 网关请求（带 1 次网络/5xx 瞬断重试；业务错误码不重试）。 */
+async function kgGatewayWithRetry(path, params, session, opts = {}) {
+  let lastErr = null
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const r = await kgGateway(path, params, session, opts)
+      if (r.status >= 500 && attempt === 0) {
+        await new Promise((resolve) => setTimeout(resolve, 400))
+        continue
+      }
+      return r
+    } catch (err) {
+      lastErr = err
+      if (attempt === 0) {
+        await new Promise((resolve) => setTimeout(resolve, 400))
+        continue
+      }
+    }
+  }
+  throw lastErr
+}
+
 // =====================================================================
 // 扫码登录（原生酷狗二维码；已实测：出码端点返回 base64 PNG，轮询 status=4 直接给 token）
 // =====================================================================
@@ -1044,7 +1066,7 @@ export function explainKgError(json, httpStatus) {
   const msg = (json && (json.error || json.message)) || ''
   const failed = Array.isArray(json && json.fail_process) ? json.fail_process.join(',') : ''
   if (/buy|pkg/.test(failed)) return '该曲目为付费/会员曲目，当前账号无播放权限（需要购买或会员）'
-  if (code === 20017 || code === 20018) return `登录态与设备不匹配（${code}），请退出登录后重新扫码`
+  if (code === 20017 || code === 20018) return `登录态已过期或与设备不匹配（${code}），请重新扫码登录`
   if (code === 20028 || /需要验证/.test(String(msg))) return '触发酷狗安全验证，请稍后重试；若持续出现请重新扫码登录'
   if (code === 1002) return '操作过于频繁（风控限流），请稍后再试'
   return `${msg || ('error_code=' + code)}（HTTP ${httpStatus}）`
@@ -1066,16 +1088,35 @@ const CL_PATH = (p) => `/cloudlist.service${p}`
 const kgOwnCoverCache = new Map()
 
 /** 我的歌单列表（创建 + 收藏都在一个云歌单列表里；type 2 = 全部）。 */
-export async function getMyPlaylists(session = {}, page = 1, pagesize = 60) {
+export async function getMyPlaylists(session = {}, page = 1, pagesize = 60, options = {}) {
+  if (!session || !session.token) throw new Error('未登录，无法读取我的歌单')
   const s = normSession(session)
-  if (!s.token) throw new Error('未登录，无法读取我的歌单')
-  const body = { userid: String(s.userid || ''), token: s.token, total_ver: 979, type: 2, page: Math.max(1, page | 0), pagesize }
-  const r = await kgGateway('/v7/get_all_list', { plat: 1, userid: Number(s.userid) || 0, token: s.token }, s, { method: 'POST', data: body, headers: { 'x-router': 'cloudlist.service.kugou.com' } })
-  const j = r.json
-  if (!j || Number(j.status) !== 1 || !j.data) {
-    throw new Error('获取我的歌单失败：' + explainKgError(j, r.status))
+  const startPage = Math.max(1, page | 0)
+  const fetchListPage = async (p) => {
+    const body = { userid: String(s.userid || ''), token: s.token, total_ver: 979, type: 2, page: p, pagesize }
+    const r = await kgGatewayWithRetry('/v7/get_all_list', { plat: 1, userid: Number(s.userid) || 0, token: s.token }, s, { method: 'POST', data: body, headers: { 'x-router': 'cloudlist.service.kugou.com' } })
+    const j = r.json
+    if (!j || Number(j.status) !== 1 || !j.data) {
+      throw new Error('获取我的歌单失败：' + explainKgError(j, r.status))
+    }
+    return Array.isArray(j.data.info) ? j.data.info : []
   }
-  const info = Array.isArray(j.data.info) ? j.data.info : []
+
+  let info = await fetchListPage(startPage)
+  if (startPage === 1 && info.length >= pagesize) {
+    const maxPages = Math.max(1, Math.min(8, Number(options.maxPages) || 5))
+    for (let p = 2; p <= maxPages; p += 1) {
+      try {
+        const next = await fetchListPage(p)
+        if (!next.length) break
+        info = info.concat(next)
+        if (next.length < pagesize) break
+      } catch {
+        break
+      }
+    }
+  }
+  const seenIds = new Set()
   const items = info.map((o) => {
     // 云歌单列表「自建 + 收藏」混排：type=0 自建 / type=1 收藏别人的歌单；
     // is_def=1 默认收藏、2 我喜欢（系统默认歌单）。创建人字段是 list_create_username
@@ -1114,24 +1155,33 @@ export async function getMyPlaylists(session = {}, page = 1, pagesize = 60) {
         ? PL_LINK(o.from_listid || o.list_create_listid)
         : p.link,
     }
-  }).filter((x) => x.id)
-  // 自建歌单 + 默认收藏（kind=own 且 is_def≠2）没有 pic 封面：并行取各自第一首歌封面兜底（带 TTL 缓存，含空歌单）。
-  const coverlessOwn = items.filter((x) => x.kind === 'own' && x.isDef !== 2 && !x.cover && x.id)
-  await Promise.all(coverlessOwn.map(async (item) => {
-    const key = String(s.userid || '') + ':' + String(item.id)
-    const cached = kgOwnCoverCache.get(key)
-    let cover = cached && Date.now() - cached.at < 10 * 60 * 1000 ? cached.cover : undefined
-    if (cover === undefined) {
-      cover = ''
-      try {
-        // 只要第一页（1 批）拿封面，别为了封面把整张歌单翻完。
-        const songs = await getMyPlaylistSongs(item.id, s, { maxSongs: 50, pagesize: 50 })
-        if (songs && songs.length && songs[0].cover) cover = songs[0].cover
-      } catch { /* 失败保持空封面（前端显示音符占位） */ }
-      kgOwnCoverCache.set(key, { cover, at: Date.now() })
+  }).filter((x) => {
+    if (!x.id || seenIds.has(x.id)) return false
+    seenIds.add(x.id)
+    return true
+  })
+  // 自建歌单 + 默认收藏（kind=own 且 is_def≠2）没有 pic 封面：限并发（3 路）取各自第一首歌封面兜底（带 TTL 缓存，含空歌单）。
+  if (!options.skipCovers) {
+    const coverlessOwn = items.filter((x) => x.kind === 'own' && x.isDef !== 2 && !x.cover && x.id && x.trackCount > 0)
+    for (let i = 0; i < coverlessOwn.length; i += 3) {
+      const batch = coverlessOwn.slice(i, i + 3)
+      await Promise.all(batch.map(async (item) => {
+        const key = String(s.userid || '') + ':' + String(item.id)
+        const cached = kgOwnCoverCache.get(key)
+        let cover = cached && Date.now() - cached.at < 10 * 60 * 1000 ? cached.cover : undefined
+        if (cover === undefined) {
+          cover = ''
+          try {
+            // 只要第一页（1 批）拿封面，别为了封面把整张歌单翻完。
+            const songs = await getMyPlaylistSongs(item.id, s, { maxSongs: 50, pagesize: 50 })
+            if (songs && songs.length && songs[0].cover) cover = songs[0].cover
+          } catch { /* 失败保持空封面（前端显示音符占位） */ }
+          kgOwnCoverCache.set(key, { cover, at: Date.now() })
+        }
+        if (cover) item.cover = cover
+      }))
     }
-    if (cover) item.cover = cover
-  }))
+  }
   return items
 }
 
@@ -1142,13 +1192,13 @@ export async function getMyPlaylists(session = {}, page = 1, pagesize = 60) {
  * 返回歌曲额外带 fileId（v4/delete_songs 移除必需）；高档位 hash 从 relate_goods 按码率回填。
  */
 export async function getMyPlaylistSongs(listId, session = {}, options = {}) {
-  const s = normSession(session)
   const listid = Number(listId) || 0
   if (!listid) throw new Error('缺少歌单 listid')
-  if (!s.token) throw new Error('未登录，无法读取歌单内容')
+  if (!session || !session.token) throw new Error('未登录，无法读取歌单内容')
+  const s = normSession(session)
   const pagesize = Math.min(300, Math.max(1, Number(options.pagesize) || 300))
   const maxSongs = Math.max(pagesize, Number(options.maxSongs) || 3000)
-  const fetchPage = (page) => kgGateway('/v4/get_list_all_file', { plat: 1, userid: Number(s.userid) || 0, token: s.token }, s, {
+  const fetchPage = (page) => kgGatewayWithRetry('/v4/get_list_all_file', { plat: 1, userid: Number(s.userid) || 0, token: s.token }, s, {
     method: 'POST',
     data: {
       listid: String(listid),
@@ -1264,10 +1314,10 @@ export async function getMyPlaylistSongs(listId, session = {}, options = {}) {
  * 可直接复用 normalizeSong；返回带 fileId（供「−」移除，虽然收藏歌单前端不给移除）。
  */
 export async function getCollectedPlaylistSongs(creatorGid, session = {}, options = {}) {
-  const s = normSession(session)
   const gid = String(creatorGid || '').trim()
   if (!gid) throw new Error('缺少收藏歌单 gid')
-  if (!s.token) throw new Error('未登录，无法读取收藏歌单内容')
+  if (!session || !session.token) throw new Error('未登录，无法读取收藏歌单内容')
+  const s = normSession(session)
   const maxSongs = Math.max(300, Number(options.maxSongs) || 3000)
   const params = {
     area_code: 1,
@@ -1280,7 +1330,7 @@ export async function getCollectedPlaylistSongs(creatorGid, session = {}, option
     pagesize: 300,
     global_collection_id: gid,
   }
-  const r = await kgGateway('/pubsongs/v2/get_other_list_file_nofilt', params, s, { method: 'GET' })
+  const r = await kgGatewayWithRetry('/pubsongs/v2/get_other_list_file_nofilt', params, s, { method: 'GET' })
   const j = r.json
   if (!j || Number(j.status) !== 1 || !j.data) {
     throw new Error('获取收藏歌单歌曲失败：' + explainKgError(j, r.status))
@@ -1297,7 +1347,7 @@ export async function getCollectedPlaylistSongs(creatorGid, session = {}, option
       const batches = await Promise.all(
         slice.map(async (begin) => {
           try {
-            const next = await kgGateway('/pubsongs/v2/get_other_list_file_nofilt', { ...params, begin_idx: begin }, s, { method: 'GET' })
+            const next = await kgGatewayWithRetry('/pubsongs/v2/get_other_list_file_nofilt', { ...params, begin_idx: begin }, s, { method: 'GET' })
             const jj = next && next.json
             if (!jj || Number(jj.status) !== 1 || !jj.data) return null
             return Array.isArray(jj.data.songs) ? jj.data.songs : []

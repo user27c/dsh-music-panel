@@ -259,6 +259,7 @@ function rememberKugouPlaylists(session: Partial<KugouSession>, items: Record<st
 }
 
 function shapePlaylist(provider: OnlineProvider, item: Record<string, unknown>): OnlinePlaylistSummary {
+  const creatorGid = String(item.creatorGid || '')
   return {
     provider: (item.source as OnlineProvider) || provider,
     id: String(item.id || ''),
@@ -267,9 +268,15 @@ function shapePlaylist(provider: OnlineProvider, item: Record<string, unknown>):
     trackCount: Number(item.trackCount) || 0,
     creator: String(item.creator || ''),
     kind: String(item.kind || 'own'),
+    ...(creatorGid ? { creatorGid } : {}),
     isDefault: item.isDefault === true || item.isLike === true,
     isLike: item.isLike === true,
   }
+}
+
+export function isAuthExpiredError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err || '')
+  return /(?:20017|20018|未登录|重新扫码|登录态|登录已过期|请先登录|需要登录|缺少有效设备标识|cookie\s*失效|401)/i.test(msg)
 }
 
 export async function search(
@@ -689,6 +696,7 @@ export async function playlistSongs(
   id: string,
   cookie = '',
   session: Partial<KugouSession> = {},
+  options?: { kind?: string; cachedPlaylists?: OnlinePlaylistSummary[] },
 ): Promise<{ name: string; cover: string; trackCount: number; songs: UnifiedTrack[] }> {
   let result: { name?: string; cover?: string; trackCount?: number; songs?: Record<string, unknown>[] }
   if (provider === 'netease') {
@@ -698,40 +706,89 @@ export async function playlistSongs(
   } else {
     let songs: Record<string, unknown>[] = []
     let meta = { name: '', cover: '', trackCount: 0 }
-    let matchedItem: Record<string, unknown> | null = null
-    if (session?.token) {
-      const uidKey = String(session.userid || 'anon')
-      const cached = kgPlaylistsCache.get(uidKey)
-      if (cached && Date.now() - cached.at < KG_PLAYLIST_CACHE_TTL_MS && cached.byId.has(String(id))) {
-        matchedItem = cached.byId.get(String(id)) ?? null
-      } else {
-        try {
-          const mine = (await KG.getMyPlaylists(session)) as Record<string, unknown>[]
-          rememberKugouPlaylists(session, mine)
-          matchedItem = mine.find((entry) => String(entry.id) === String(id)) ?? null
-        } catch {
-          matchedItem = null
+    const requestedKind = String(options?.kind || '').trim()
+    const uidKey = String(session?.userid || 'anon')
+    const memCached = kgPlaylistsCache.get(uidKey)
+    const memHit =
+      memCached && Date.now() - memCached.at < KG_PLAYLIST_CACHE_TTL_MS
+        ? (memCached.byId.get(String(id)) ?? null)
+        : null
+    const swrHit = (options?.cachedPlaylists || []).find((entry) => String(entry.id) === String(id)) ?? null
+    let matchedItem: Record<string, unknown> | null =
+      memHit ?? (swrHit ? (swrHit as unknown as Record<string, unknown>) : null)
+
+    const effectiveKind = requestedKind || String(matchedItem?.kind || '')
+
+    if (effectiveKind === 'own') {
+      if (matchedItem) {
+        meta = {
+          name: String(matchedItem.name || ''),
+          cover: String(matchedItem.cover || ''),
+          trackCount: Number(matchedItem.trackCount) || 0,
         }
       }
-    }
-    if (matchedItem) {
-      meta = {
-        name: String(matchedItem.name || ''),
-        cover: String(matchedItem.cover || ''),
-        trackCount: Number(matchedItem.trackCount) || 0,
+      songs = (await KG.getMyPlaylistSongs(id, session)) as Record<string, unknown>[]
+    } else if (effectiveKind === 'collect') {
+      let creatorGid = String(matchedItem?.creatorGid || '')
+      if (!creatorGid) {
+        const mine = (await KG.getMyPlaylists(session, 1, 60, { skipCovers: true })) as Record<string, unknown>[]
+        rememberKugouPlaylists(session, mine)
+        matchedItem = mine.find((entry) => String(entry.id) === String(id)) ?? matchedItem
+        creatorGid = String(matchedItem?.creatorGid || '')
       }
-      if (matchedItem.kind === 'collect' && matchedItem.creatorGid) {
-        songs = (await KG.getCollectedPlaylistSongs(matchedItem.creatorGid, session)) as Record<string, unknown>[]
+      if (matchedItem) {
+        meta = {
+          name: String(matchedItem.name || ''),
+          cover: String(matchedItem.cover || ''),
+          trackCount: Number(matchedItem.trackCount) || 0,
+        }
+      }
+      if (creatorGid) {
+        songs = (await KG.getCollectedPlaylistSongs(creatorGid, session)) as Record<string, unknown>[]
       } else {
         songs = (await KG.getMyPlaylistSongs(id, session)) as Record<string, unknown>[]
       }
-    } else {
+    } else if (effectiveKind === 'public') {
       const detail = (await KG.getPlaylistSongs(id, session)) as typeof result
       songs = detail.songs || []
       meta = {
         name: String(detail.name || ''),
         cover: String(detail.cover || ''),
         trackCount: Number(detail.trackCount) || 0,
+      }
+    } else {
+      if (!matchedItem && session?.token) {
+        try {
+          const mine = (await KG.getMyPlaylists(session, 1, 60, { skipCovers: true })) as Record<string, unknown>[]
+          rememberKugouPlaylists(session, mine)
+          matchedItem = mine.find((entry) => String(entry.id) === String(id)) ?? null
+        } catch (err) {
+          const numId = Number(id)
+          if (isAuthExpiredError(err) && Number.isInteger(numId) && numId > 0 && numId < 100_000) {
+            throw err
+          }
+          matchedItem = null
+        }
+      }
+      if (matchedItem) {
+        meta = {
+          name: String(matchedItem.name || ''),
+          cover: String(matchedItem.cover || ''),
+          trackCount: Number(matchedItem.trackCount) || 0,
+        }
+        if (matchedItem.kind === 'collect' && matchedItem.creatorGid) {
+          songs = (await KG.getCollectedPlaylistSongs(matchedItem.creatorGid, session)) as Record<string, unknown>[]
+        } else {
+          songs = (await KG.getMyPlaylistSongs(id, session)) as Record<string, unknown>[]
+        }
+      } else {
+        const detail = (await KG.getPlaylistSongs(id, session)) as typeof result
+        songs = detail.songs || []
+        meta = {
+          name: String(detail.name || ''),
+          cover: String(detail.cover || ''),
+          trackCount: Number(detail.trackCount) || 0,
+        }
       }
     }
     result = { name: meta.name, cover: meta.cover, trackCount: meta.trackCount || songs.length, songs }

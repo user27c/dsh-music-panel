@@ -122,6 +122,7 @@ export interface OnlinePlaylistSummary {
   trackCount: number
   creator: string
   kind: string
+  creatorGid?: string
   isDefault: boolean
   isLike: boolean
 }

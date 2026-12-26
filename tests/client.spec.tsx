@@ -355,6 +355,41 @@ describe('Phase 2–4 Client: Sonic Space v2 UI, Shared Lyrics, SSE Control & Bu
     expect(lyricFetchCount).toBe(1)
   })
 
+  it('CloudPlaylistView surfaces AUTH_EXPIRED with relogin CTA instead of silent empty state', async () => {
+    const baseFetch = globalThis.fetch as unknown as ReturnType<typeof vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>>
+    const origImpl = baseFetch.getMockImplementation()
+    baseFetch.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+      if (url.includes('music/online/playlist-songs')) {
+        return jsonRes(
+          {
+            ok: false,
+            error: {
+              code: 'AUTH_EXPIRED',
+              message: '获取歌单歌曲失败：登录态已过期或与设备不匹配（20017），请重新扫码登录',
+              action: 'relogin',
+            },
+          },
+          401,
+        )
+      }
+      return origImpl!(input, init)
+    })
+
+    await act(async () => {
+      await libraryStore.bootstrap()
+      navStore.navigate({ view: 'cloud-playlist', provider: 'kugou', id: '2', name: '我喜欢', kind: 'own' })
+      root.render(<MusicPanel />)
+    })
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 40))
+    })
+
+    expect(container.textContent).toContain('酷狗 登录已过期')
+    expect(container.textContent).toContain('20017')
+    expect(container.textContent).toContain('重新扫码登录')
+  })
+
   it('built lib/client.js loads via window.__ModuleLoader__ and registers all 7 DSH shell seats', () => {
     const bundlePath = resolve(process.cwd(), 'lib/client.js')
     const source = readFileSync(bundlePath, 'utf8')

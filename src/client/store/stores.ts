@@ -347,6 +347,7 @@ export interface LibraryState {
   cloudPlaylists: Record<OnlineProvider, OnlinePlaylistSummary[]>
   toasts: ToastItem[]
   coverVersion: number
+  authVersion: number
 }
 
 const EMPTY_PROVIDER: ProviderSummary = {
@@ -389,6 +390,7 @@ class LibraryStore extends ExternalStore<LibraryState> {
       cloudPlaylists: { kugou: [], netease: [], qq: [] },
       toasts: [],
       coverVersion: 1,
+      authVersion: 0,
     })
   }
 
@@ -447,7 +449,7 @@ class LibraryStore extends ExternalStore<LibraryState> {
     }
   }
 
-  async refreshProviders(): Promise<void> {
+  async refreshProviders(forcePlaylists = false): Promise<void> {
     try {
       const res = await musicApi.getProviders()
       const nextCache =
@@ -470,7 +472,12 @@ class LibraryStore extends ExternalStore<LibraryState> {
       const enabled = this.state.config.onlineSources
       for (const p of enabled) {
         if (res.providers?.[p]?.loggedIn) {
-          void this.refreshCloudPlaylists(p)
+          void this.refreshCloudPlaylists(p, forcePlaylists)
+        } else {
+          this.setState((s) => ({
+            ...s,
+            cloudPlaylists: { ...s.cloudPlaylists, [p]: [] },
+          }))
         }
       }
     } catch {
@@ -478,16 +485,30 @@ class LibraryStore extends ExternalStore<LibraryState> {
     }
   }
 
-  async refreshCloudPlaylists(provider: OnlineProvider): Promise<void> {
+  async refreshCloudPlaylists(provider: OnlineProvider, force = false): Promise<boolean> {
     try {
-      const res = await musicApi.getMyCloudPlaylists(provider)
+      const res = await musicApi.getMyCloudPlaylists(provider, force)
       this.setState((s) => ({
         ...s,
         cloudPlaylists: { ...s.cloudPlaylists, [provider]: res.playlists || [] },
       }))
-    } catch {
-      // ignore
+      return true
+    } catch (err) {
+      if (force) {
+        const msg = err instanceof Error ? err.message : '同步云端歌单失败'
+        this.toast(msg, 'error')
+      }
+      return false
     }
+  }
+
+  async onProviderAuthenticated(provider: OnlineProvider): Promise<void> {
+    for (const key of [...viewCache.cloudPlaylist.keys()]) {
+      if (key.startsWith(`${provider}:`)) viewCache.cloudPlaylist.delete(key)
+    }
+    viewCache.discover.delete(provider)
+    this.setState((s) => ({ ...s, authVersion: s.authVersion + 1 }))
+    await this.refreshProviders(true)
   }
 
   async refreshLocal(forceScan = false): Promise<void> {

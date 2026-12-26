@@ -8,13 +8,74 @@
  * - `PanelErrorBoundary` & `SilentBoundary`
  */
 
-import { Component, useEffect, useRef, useSyncExternalStore, type ReactNode } from 'react'
+import { Component, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { audioEngine } from '../engine/audio-engine.ts'
 import { sseBridge } from '../engine/sse-bridge.ts'
 import { tabCoordinator } from '../engine/tab-coordinator.ts'
 import { libraryStore, lyricStore, navStore, prefsStore, useStore } from '../store/stores.ts'
 import { MusicNoteIcon, NextIcon, PauseIcon, PlayIcon, PrevIcon, QueueIcon } from '../components/ui/Icons.tsx'
 import { CoverArt } from '../components/ui/Primitives.tsx'
+
+export interface DshAudioHubState {
+  activeSource: 'music' | 'ximalaya'
+  musicPlaying: boolean
+  musicHasTrack: boolean
+  ximalayaPlaying: boolean
+  ximalayaHasTrack: boolean
+}
+
+declare global {
+  interface Window {
+    __dshAudioHub__?: DshAudioHubState
+  }
+}
+
+export function getDshAudioHub(): DshAudioHubState {
+  if (typeof window === 'undefined') {
+    return {
+      activeSource: 'music',
+      musicPlaying: false,
+      musicHasTrack: false,
+      ximalayaPlaying: false,
+      ximalayaHasTrack: false,
+    }
+  }
+  if (!window.__dshAudioHub__) {
+    window.__dshAudioHub__ = {
+      activeSource: 'music',
+      musicPlaying: false,
+      musicHasTrack: false,
+      ximalayaPlaying: false,
+      ximalayaHasTrack: false,
+    }
+  }
+  return window.__dshAudioHub__
+}
+
+export function notifyDshAudioHub(): void {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('dsh:audio-hub-change'))
+  }
+}
+
+export function claimDshAudioFocus(source: 'music' | 'ximalaya'): void {
+  const hub = getDshAudioHub()
+  hub.activeSource = source
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('dsh:audio-claim', { detail: { source } }))
+    window.dispatchEvent(new CustomEvent('dsh:audio-hub-change'))
+  }
+}
+
+export function resolveHeaderPillOwner(hub: DshAudioHubState): 'music' | 'ximalaya' | null {
+  if (hub.ximalayaPlaying && !hub.musicPlaying) return 'ximalaya'
+  if (hub.musicPlaying && !hub.ximalayaPlaying) return 'music'
+  if (hub.activeSource === 'ximalaya' && hub.ximalayaHasTrack) return 'ximalaya'
+  if (hub.activeSource === 'music' && hub.musicHasTrack) return 'music'
+  if (hub.ximalayaHasTrack) return 'ximalaya'
+  if (hub.musicHasTrack) return 'music'
+  return null
+}
 
 export class SilentBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
   state = { failed: false }
@@ -82,7 +143,42 @@ export function AudioRuntimeHost() {
     document.addEventListener('visibilitychange', onVis)
     window.addEventListener('beforeunload', onUnload)
 
+    let wasPlaying = audioEngine.getState().playing
+    const syncHubFromMusic = () => {
+      const st = audioEngine.getState()
+      const hub = getDshAudioHub()
+      const nowPlaying = st.playing
+      const hasTrack = Boolean(st.currentTrack)
+      if (nowPlaying && !wasPlaying) {
+        hub.activeSource = 'music'
+        window.dispatchEvent(new CustomEvent('dsh:audio-claim', { detail: { source: 'music' } }))
+      }
+      wasPlaying = nowPlaying
+      if (hub.musicPlaying !== nowPlaying || hub.musicHasTrack !== hasTrack) {
+        hub.musicPlaying = nowPlaying
+        hub.musicHasTrack = hasTrack
+        notifyDshAudioHub()
+      }
+    }
+    syncHubFromMusic()
+    const unsubHub = audioEngine.subscribeState(syncHubFromMusic)
+
+    const onAudioClaim = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ source?: string }>).detail
+      if (detail?.source && detail.source !== 'music') {
+        const hub = getDshAudioHub()
+        hub.activeSource = 'ximalaya'
+        if (audioEngine.getState().playing) {
+          audioEngine.pause()
+        }
+        notifyDshAudioHub()
+      }
+    }
+    window.addEventListener('dsh:audio-claim', onAudioClaim)
+
     return () => {
+      window.removeEventListener('dsh:audio-claim', onAudioClaim)
+      unsubHub()
       document.removeEventListener('visibilitychange', onVis)
       window.removeEventListener('beforeunload', onUnload)
       stopSse()
@@ -117,8 +213,20 @@ export function HeaderNowPlayingPill() {
   const lyrics = useStore(lyricStore)
   const playback = useSyncExternalStore(audioEngine.subscribeState, audioEngine.getState, audioEngine.getState)
   const time = useSyncExternalStore(audioEngine.subscribeTime, audioEngine.getTime, audioEngine.getTime)
+  const [, setHubTick] = useState(0)
+
+  useEffect(() => {
+    const onUpdate = () => setHubTick((n) => n + 1)
+    window.addEventListener('dsh:audio-hub-change', onUpdate)
+    return () => window.removeEventListener('dsh:audio-hub-change', onUpdate)
+  }, [])
+
+  const hub = getDshAudioHub()
+  hub.musicPlaying = playback.playing
+  hub.musicHasTrack = Boolean(playback.currentTrack)
 
   if (!prefs.headerLyrics || !playback.currentTrack) return null
+  if (resolveHeaderPillOwner(hub) !== 'music') return null
   const track = playback.currentTrack
   const activeIdx = lyricStore.activeLineIndex(time.currentTime)
   const line1 = activeIdx >= 0 ? lyrics.lines[activeIdx]?.text || track.title : track.title
